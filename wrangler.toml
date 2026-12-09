@@ -1,0 +1,15 @@
+# Cấu hình Cloudflare Pages + D1 (v9). Chỉ cần khi dùng lệnh wrangler trên máy; triển khai qua bảng điều khiển Cloudflare
+# (docs/DEPLOY-CLOUDFLARE.md) thì gắn binding DB trong Settings → Bindings, file này chỉ để tham khảo/đồng bộ.
+name = "trung-tam-tin-toan"
+compatibility_date = "2025-01-01"
+pages_build_output_dir = "."
+
+[[d1_databases]]
+binding = "DB"                                   # tên biến trong functions/api/[[path]].js (env.DB) — KHÔNG đổi
+database_name = "trung-tam-db"
+database_id = "00000000-0000-0000-0000-000000000000"   # thay bằng Database ID thật (D1 → trung-tam-db → Settings)
+migrations_dir = "migrations"
+
+# Biến môi trường (không bí mật). BACKEND = "local" để tạm tắt chế độ cloud mà không gỡ D1.
+[vars]
+BACKEND = "cloud"

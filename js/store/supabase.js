@@ -19,7 +19,8 @@ window.SupabaseStore=(function(){
   const PAGE=1000;                             /* PostgREST trả tối đa 1000 dòng/lần → phân trang */
   const DOC_COLS=["classes","progress","lessons","subjects","resources","assignments","settings","askLog","submissions","grades", /* v3: bài nộp + điểm chấm */
     "gradebook","attendance","sessions","comments","notices","noticeReads","plan", /* v6: quản lý (RLS ở supabase/schema.sql mục v6) */
-    "admissions","timetable","fees","reports","opslog"]; /* v7c: vận hành (RLS ở supabase/schema.sql mục v7c) */
+    "admissions","timetable","fees","reports","opslog", /* v7c: vận hành (RLS ở supabase/schema.sql mục v7c) */
+    "quizzes","quizKeys"]; /* v8: đề kiểm tra/ôn tập + đáp án (RLS + RPC quiz_submit/quiz_remove ở supabase/schema.sql mục v8) */
   const COLS=["users"].concat(DOC_COLS);
   const ROLES=["admin","principal","teacher","student","parent"];
   const clone=o=>o==null?o:JSON.parse(JSON.stringify(o));
@@ -281,5 +282,16 @@ window.SupabaseStore=(function(){
         (r.errors||[]).forEach(e=>{const row=rows[e.index]||{};errors.push({line:row.line||0,text:row.text||(e.code||""),msg:String(e.message||"Lỗi.")})});
         errors.sort((a,b)=>a.line-b.line);return {created,errors}})}
   };
-  return {kind:"supabase",auth,db,admin,_normCode:normCode,_ready:ready,_mapErr:mapErr,_toUser:toUser};
+  /* ---------- v8: nộp / xoá đề qua RPC (chấm phía máy chủ — học sinh không đọc được quizKeys) ----------
+     Giống STORE.quiz của LocalStore: submit(quizId,{answers,startedAt}) → {id, doc, key|null}; remove(quizId,{withSubs}) → {removed}.
+     Chưa chạy thử trên Supabase thật; SQL đã kiểm trên PostgreSQL cục bộ có giả lập auth (tests/sql_v8.py). */
+  const QZ_ERR={"not-found":"Không tìm thấy bài.","not-open":"Bài chưa mở.","closed":"Bài đã hết hạn.","max-attempts":"Em đã dùng hết số lần làm bài.","has-submissions":"Đề đã có bài nộp."};
+  const qzErr=e=>{const m=String(e&&(e.message||e.details)||"");const c=Object.keys(QZ_ERR).find(k=>m.includes(k));return c?{code:c,message:QZ_ERR[c]}:mapErr(e)};
+  const quiz={
+    submit(qid,o){o=o||{};return (async()=>{await ready();const r=await sb.rpc("quiz_submit",{p_quiz:String(qid),p_answers:o.answers||{},p_started:Math.round(+o.startedAt||Date.now())});
+      if(r.error)throw qzErr(r.error);return r.data})()},
+    remove(qid,o){return (async()=>{await ready();const r=await sb.rpc("quiz_remove",{p_quiz:String(qid),p_with_subs:!!(o&&o.withSubs)});
+      if(r.error)throw qzErr(r.error);return {removed:+r.data||0}})()}
+  };
+  return {kind:"supabase",auth,db,admin,quiz,_normCode:normCode,_ready:ready,_mapErr:mapErr,_toUser:toUser};
 })();

@@ -9,7 +9,7 @@ Thư mục: `/home/claude/trung-tam/`
 ```
 index.html            shell: <link css>, các <script> theo thứ tự, KHÔNG fetch JSON (để chạy được từ file://)
 css/app.css
-js/00-config.js       window.CFG = {CENTER_NAME, BACKEND:"local"|"supabase", SUPABASE_URL, SUPABASE_ANON_KEY, AUTH_DOMAIN, AI:"off"}
+js/00-config.js       window.CFG = {CENTER_NAME, BACKEND:"local"|"cloud"|"supabase", API_BASE, SUPABASE_URL, SUPABASE_ANON_KEY, AUTH_DOMAIN, AI:"off"}
 js/store/local.js     LocalStore (localStorage + dữ liệu seed trong data/*.js)
 js/store/supabase.js  SupabaseStore (supabase-js từ jsDelivr, chỉ nạp khi BACKEND==="supabase")
 js/store/index.js     chọn adapter theo CFG → window.STORE
@@ -219,3 +219,186 @@ Brief: scratchpad/v7/OPS-BRIEF.md. Mã: **`js/89-ops.js`** (nạp sau 88-teach, 
   (số tab của admin/HT trong walk_roles, walk_v6).
 - Hạn chế: số phiếu thu tăng phía trình duyệt (Supabase nhiều người thu cùng lúc có thể trùng số); thời khoá biểu là lịch tuần cố định (không có ngày nghỉ lễ/học bù —
   buổi học cụ thể vẫn ở `sessions` của giáo viên); lên lớp chỉ giữ một ảnh chụp gần nhất để hoàn tác.
+
+## v8 — giáo viên, hiệu trưởng, admin tự soạn bài học, bài kiểm tra, bài ôn tập (không cần JSON)
+Mã mới: **`js/53-author.js`** (bài tự soạn — trình soạn biểu mẫu, kho bài gốc, khối hiển thị cho học sinh), **`js/68-quiz.js`** (đề kiểm tra / ôn tập —
+trình soạn đề, trang làm bài, kết quả, in), **`js/98-v8.js`** (móc vào trang cũ, nạp CUỐI sau 95-modern: bọc `roleTabs`, `vParent`, `ptabsHTML`, `fromJSON`,
+`validateLessonJSON`, `applyExt`, `vStudentHome`, `chapterHTML`, `exitPreview`, `assignedHTML`, `needsGrading`, `gradeCard`, `vGrading`, `gbCols`, `draft*`;
+đăng ký trang `quiz`, `qzprint` vào `V3_VIEWS`), **`data/seed-v8.js`** (`window.SEED_V8`), CSS mục **14** cuối `css/app.css`. Sửa nhỏ: store (local + supabase),
+`js/95-modern.js` (nuốt lỗi "Transition was skipped" của View Transition khi bấm nhanh — trước đây là `pageerror`). Thứ tự nạp: `data/seed-v8.js` sau
+`data/placement.js`; `53-author` sau `52-studio`; `68-quiz` sau `67-draft`; `98-v8` sau `95-modern`.
+
+### A. Bài tự soạn (collection `lessons`, doc có `owner`)
+- Trường thêm vào Lesson JSON v1.2: `owner` (id người tạo), `ownerName`, `classIds` (lớp được thấy; `[]` = toàn trung tâm — chỉ admin/HT),
+  `status` `"draft"|"published"`, `clonedFrom` (id bài gốc khi nhân bản), `createdAt/updatedAt`, `tex:true`. Id: `x-gv-<slug>-<uid>`.
+  Gắn chương (không bắt buộc): `books.kntt {ch, chTitle, lessonTitle, ord:99, lessons:[số bài]}`; bài tự soạn KHÔNG gắn chương được phép thiếu `books`
+  (bọc `validateLessonJSON` bỏ đúng lỗi đó khi có `owner`).
+- Kho bài: `fromJSON` thêm `L.gv {owner, ownerName, classIds, status}` + `L.gvPlace {ch, lessons}` và **bỏ `L.books`** để `treeOf` không trộn bài tự soạn vào phần
+  của bài SGK; `applyExt` loại bài nháp khỏi `LESSONS`. Học sinh: trang chủ "Bài của thầy cô" (`#gvlessons`) + trong cây chương khối `.gvgrp` nhãn
+  "Thầy cô soạn". Tiến độ (`progress.done`), mức thành thạo (`progress.mastery[id]`), sao, huy hiệu: như bài thường.
+- Trình soạn (tab `studio` — giáo viên, hiệu trưởng, admin; admin còn nút "Xưởng JSON" mở `vStudio()` cũ cho nhập gói/môn mới): biểu mẫu cho bước
+  `say` (giảng + ví dụ + mẹo), `quiz` (nhiều câu, 2–6 phương án, nút tròn chọn đáp án đúng, giải thích, mức nb/th/vd/vdc, thêm/xoá/sắp xếp câu),
+  `truefalse` (4 ý Đúng/Sai + giải thích), `numeric` (đáp số — nhiều đáp số cách `|`, sai số, đơn vị, gợi ý), `essay` (đề, gợi ý, lời giải mẫu, checklist),
+  `link`; các loại khác (`choice`, `order`, `python`, `excel`…) hiện khối JSON thô của bước — sửa được, không mất dữ liệu. Thêm/xoá/▲▼ bước, câu chốt cuối bài.
+  Ô có `$…$` hiện "Xem trước công thức" (texInline + KaTeX). "Sửa JSON (nâng cao)" chuyển cả bài sang JSON và ngược lại.
+  Lỗi: `validateLessonJSON` + luật lớp → `auErrMap` gắn từng lỗi vào ô (`aria-invalid`, `aria-describedby`, `.ferr.show role=alert`) + hộp tổng hợp `#au-errs`.
+  "Xem trước" dùng `startPreview` (chạy như học sinh, không lưu) → "Về Xưởng" trả lại đúng trình soạn.
+- Kho bài gốc: lọc môn/lớp/chương/tên → "Xem trước", **"Nhân bản để sửa"** (bản riêng, id mới, `clonedFrom`, nháp, giao lớp mình). Xoá: xác nhận ngay trong trang.
+
+### B. Đề kiểm tra / bài ôn tập (collection `quizzes` + `quizKeys`)
+| collection | id | nội dung | ghi | đọc |
+|---|---|---|---|---|
+| `quizzes` | `qz-<uid>` | `{kind:"test"\|"review", title, owner, ownerName, classIds, grade, subj:"toan"\|"tin", status, minutes, maxAttempts, openAt, closeAt (ms), shuffle, showAnswers:"ngay"\|"sau"\|"khong", thangDiem:10, questions:[{id,type:"mcq"\|"tf"\|"short"\|"essay",text,opts?,items?:[{s}],unit?,points,lv,ch?,src?,fig?}]}` — **không có đáp án** | GV chủ đề (chỉ lớp mình dạy); admin, HT | admin, HT, GV chủ đề; HS/PH: đề đã phát hành giao cho lớp mình/lớp của con (trước `openAt` LocalStore bỏ `questions`, chỉ còn `qCount`) |
+| `quizKeys` | cùng id đề | `{quizId, owner, classIds, answers:[{a?, items?:[{a,why}], answers?, tol?, why?, solution?, checklist?}]}` | như trên | admin, HT, GV chủ đề; HS: bài ôn tập đã mở · bài kiểm tra `ngay` khi đã dùng hết lượt (hoặc đề đóng) · `sau` khi đề đóng · `khong` không bao giờ |
+| `submissions` | `quiz__<hs>__<đề>__<lần>` | `{kind:"quiz", uid, classIds, quizId, quizTitle, quizKind, subj, grade, owner, attempt, startedAt, at, answers, perQ:[{pts,max,ok}\|{max,essay}], auto, autoMax, essay:[{idx,qid,max,text,problem}], essayMax, max, score10\|null, status:"pending"\|"done", late?}` | **chỉ `STORE.quiz.submit`** (HS không ghi trực tiếp) | như bài nộp cũ (HS đó, PH, GV lớp, HT) |
+| `grades` | cùng id bài nộp | điểm tự luận — luồng chấm sẵn có (`gradeCard` / `gr-save` / `grSave`) | GV của học sinh | như cũ |
+- **STORE API mới** (cả hai adapter): `STORE.quiz.submit(quizId, {answers, startedAt}) → {id, doc, key|null}` — kiểm hạn (`openAt`/`closeAt`, ân hạn 2 phút + thời gian
+  làm bài), số lần (`max-attempts`), **chấm bằng đáp án phía kho** (TN: đúng = đủ điểm; Đ/S: thang Bộ 0/0,1/0,25/0,5/1 × điểm câu; trả lời ngắn: số nguyên, `0,75`, `3/4`,
+  sai số `tol`; tự luận: chờ chấm). `STORE.quiz.remove(quizId, {withSubs})` — có bài nộp mà không `withSubs` → `has-submissions`. Lỗi: `not-found|not-open|closed|max-attempts|has-submissions|permission-denied`.
+- Điểm: `score10 = (auto + tự luận đã chấm) / tổng điểm câu × 10` (`qzScore10`); tổng điểm câu tuỳ ý, luôn quy về thang 10 (nút "Chia đều 10 điểm").
+- **Sổ điểm**: mỗi bài kiểm tra (`kind:"test"`) giao cho lớp + đúng môn = một cột tự động `qz-<id>` (hệ số 1, điểm cao nhất đã chấm; bài còn tự luận chưa chấm chưa tính).
+  Bài ôn tập không vào sổ điểm; giáo viên thấy số lần ôn + % đúng ở trang kết quả. Phiếu báo kết quả dùng `gbCols` nên có luôn cột này.
+- Học sinh: "Bài được giao" trên trang chủ có thêm đề (trạng thái Chưa mở / Đang mở · hạn / Hết hạn / Đã làm · điểm); trang `quiz`: bài kiểm tra tính giờ
+  (`min = min(minutes, đến closeAt)`), hết giờ tự nộp, xác nhận nộp trong trang, lưu bài dở (`progress.draft` kind `"qz"` — bọc `draftActive/Build/Restore/Submit/Resume`);
+  bài ôn tập: từng câu, kiểm tra + giải thích ngay, làm lại không giới hạn (mỗi lượt vẫn qua `STORE.quiz.submit` để giáo viên thấy đã làm + % đúng).
+- Giáo viên/HT/admin (tab `quizzes`): danh sách (lọc lớp/loại/trạng thái), trình soạn đề — **(a)** ngân hàng câu (`bankIndex` của cây chương trình; lọc lớp, chương, bài,
+  mức, loại, từ khoá; xem trước; chọn nhiều — câu được chép NGUYÊN BẢN thô từ JSON bài, giữ LaTeX/hình, `src` = id câu gốc), **(b)** tự viết (TN 2–6 phương án, Đ/S 4 ý, trả lời ngắn, tự luận),
+  **(c)** sinh theo ma trận (chương + loại + số câu mỗi mức, lấy ngẫu nhiên) → chỉnh tay, đặt điểm, ▲▼, nhân bản, xoá câu. Sửa đề đã có bài nộp: khoá câu hỏi (chỉ sửa
+  tiêu đề, hạn, thời gian, số lần, trạng thái) — gợi ý "Nhân bản thành đề mới". Xoá: chưa có bài nộp → xác nhận; có bài nộp → cảnh báo + "Đóng đề" (đặt `closeAt` = bây giờ)
+  hoặc "Vẫn xoá…" → xác nhận lần hai → xoá kèm bài nộp + điểm. Kết quả: bảng học sinh (lần, điểm lần cuối/cao nhất, nộp muộn), thống kê tỉ lệ đúng từng câu
+  (lần gần nhất của mỗi học sinh; tự luận = điểm TB %), hàng "Chờ chấm" (dùng `gradeCard`), xem bài từng học sinh, CSV UTF-8 BOM (`csvDownload`), in đề / in đáp án
+  (trang `qzprint`, lớp CSS in sẵn có `.printdoc/.ppart/.pqs/.pkey`). Phụ huynh: tab "Tuần này của con" có mục "Bài kiểm tra của thầy cô" (điểm, chờ chấm, nhận xét).
+
+### C. Quyền ở tầng kho
+- LocalStore (`js/store/local.js`): `lessonVisible`, `quizVisible`, `keyVisible` trong `canRead`; `v8Write` chạy TRƯỚC luật cũ, áp cả với admin:
+  bài gốc (`seed:true`) chỉ đọc — admin chỉ bật/tắt `enabled`, không ai xoá; bài tự soạn: admin/HT mọi bài, GV chỉ bài `owner` = mình và `classIds` ⊆ lớp mình (không rỗng);
+  đề/đáp án tương tự; đề đã có bài nộp: không đổi `questions`/`kind`/`owner`, không ghi `quizKeys`, không xoá (chỉ `STORE.quiz.remove`); `submissions` kind quiz chỉ qua
+  `STORE.quiz.submit`. `delete()` gọi `canWrite(…, del=true)`.
+- Supabase (`supabase/schema.sql` mục v8, idempotent): hàm `v8_classes_mine`, `v8_lesson_visible`, `v8_quiz_visible`, `v8_key_visible`; policy `docs_public_select`
+  (bài không có owner), `docs_authored_select/write`, `docs_quizzes_select/write`, `docs_quizkeys_select`, `docs_subs_write` (HS không ghi bài nộp kind quiz);
+  trigger `docs_v8_guard` (bài gốc chỉ đọc trừ `enabled`; đề có bài nộp bị khoá; `service_role` bỏ qua); RPC `quiz_submit` (security definer, chấm phía máy chủ),
+  `quiz_remove`, hàm `qz_num`. `js/store/supabase.js`: thêm `quizzes`, `quizKeys` vào `DOC_COLS` + `STORE.quiz` gọi RPC. `tools/seed-supabase.mjs` đẩy thêm `data/seed-v8.js`
+  (owner mã → uuid, đề tách quizzes/quizKeys). **Chưa chạy trên Supabase thật**; SQL đã chạy trên PostgreSQL 16 cục bộ với giả lập `auth`
+  (`tests/sql/00-auth-stub.sql` + `tests/sql/20-v8-check.sql`, 35 kiểm tra RLS/RPC/trigger — `python3 tests/sql_v8.py`).
+- Migration LocalStore: cờ `META.v8` (một lần, chỉ thêm doc còn thiếu, `SEED_V` giữ 3). Bài Xưởng cũ không có `owner` giữ nguyên, coi là bài trung tâm (chỉ admin sửa như trước).
+  Seed demo: bài "Lũy thừa với số mũ tự nhiên — luyện thêm" (gv01, L6A, đã phát hành, gắn chương 1 bài 6), "Kiểm tra 15 phút — Lũy thừa và thứ tự thực hiện phép tính"
+  (6 câu: 3 TN + 1 Đ/S + 1 trả lời ngắn + 1 tự luận = 10 điểm, 2 lần, đáp án hiện "ngay"), "Ôn tập: Tính chia hết và số nguyên tố" (4 câu); mở từ hôm qua, đóng sau 30 ngày.
+
+### Hạn chế đã biết
+- LocalStore chạy hoàn toàn trong trình duyệt: "học sinh không đọc được đáp án" chỉ đúng với giao diện + `STORE.db` (đáp án ở `quizKeys`, bị `canRead` chặn);
+  người rành kỹ thuật vẫn đọc được `localStorage["tt.db.quizKeys"]` trên máy đó. Bảo mật thật cần chế độ Supabase (RLS + RPC chấm phía máy chủ).
+- Supabase: RLS không bỏ được từng trường → học sinh đọc được NỘI DUNG câu hỏi (không có đáp án) của đề đã phát hành trước giờ mở (LocalStore thì ẩn).
+  `startedAt` do trình duyệt gửi (máy chủ chỉ chặn nộp quá `closeAt` + thời gian làm + 2 phút); chưa có RPC "bắt đầu làm bài" ghi giờ phía máy chủ.
+- Câu từ ngân hàng là BẢN CHÉP: sửa bài gốc sau đó không cập nhật đề. Thống kê câu tính trên lần làm gần nhất của mỗi học sinh. Bài ôn tập mỗi lượt là một doc bài nộp.
+- Bài tự soạn chỉ có Toán/Tin (gắn khung chương trình); môn kỹ năng khác vẫn soạn bằng Xưởng JSON của admin.
+
+Kiểm thử v8 (thư mục `tests/` viết lại — bộ cũ đã mất): `tests/common.py` (http.server cục bộ, chặn CDN — KaTeX giả, font/Skulpt rỗng, gom lỗi console, đăng nhập theo mã,
+`LEARN_JS` đi hết một bài), `tests/walk_author.py` (luồng v8 đầy đủ, ảnh `tests/out/author/`), `tests/smoke_all.py` (mọi bài trong kho, 4 trang song song),
+`tests/walk_basic.py` (mỗi vai trò mở mọi tab, 1280px + 360px), `tests/sql_v8.py` (SQL v8 trên PostgreSQL cục bộ, tự bỏ qua nếu máy không có PostgreSQL);
+`bash tests/run_all.sh [bộ…]` chạy tất cả + bảng tổng hợp (`tests/out/run_all/summary.txt`).
+
+## v9 — dữ liệu dùng chung trên Cloudflare D1 + Pages Functions (chế độ `cloud`)
+Quyết định chủ dự án: Cloudflare D1 (gói miễn phí) + Pages Functions; nội dung bài học gốc ở `data/*.js` (không vào D1); bảo mật tài khoản mức tối thiểu.
+Hướng dẫn triển khai cho người không rành kỹ thuật: `docs/DEPLOY-CLOUDFLARE.md`. Supabase (`supabase/*`) giữ làm dự phòng — nếu dùng thì dự án `thiennhanedu-dev`.
+
+### Thành phần
+```
+js/store/rules.js          StoreRules — bảng quyền (canRead/canWrite/stripDoc/keyVisible…), chấm đề (qzGrade, quizSubmit), splitQuiz, mkUser/validUser,
+                           compactProgress (lưu gọn tiến độ), buildArchive/archiveDocs (lưu trữ năm học). DÙNG CHUNG trình duyệt + máy chủ (script thường, gán globalThis).
+js/store/local.js          LocalStore: luật lấy từ StoreRules (không còn bản sao); bài gốc không lưu localStorage; STORE.archive
+js/store/cloud.js          CloudStore: giao diện STORE giống hệt LocalStore (auth/db/admin/quiz/archive + setup)
+js/store/index.js          chọn adapter: ?backend= → CFG.BACKEND → tự dò (HEAD trang: tiêu đề X-TT-Backend từ _headers → GET /api/config)
+js/97-cloud.js             móc giao diện: khung "Khởi tạo dữ liệu" (DB trống), Cài đặt → "Lưu trữ năm học", trạng thái "Chưa có mạng"
+functions/api/[[path]].js  máy chủ (Pages Functions, ES module, không npm) — import "../../js/store/rules.js"
+migrations/0001_init.sql   bảng docs + sessions + meta
+_headers                   Cloudflare Pages: X-TT-Backend: cloud (host khác bỏ qua → trang ở chế độ local, không có request 404)
+wrangler.toml              binding DB (database_id giữ chỗ)
+tools/dev-server.mjs       chạy cục bộ: file tĩnh + nạp CHÍNH functions/api/[[path]].js, env.DB = shim D1 trên node:sqlite; /__dev/stats đếm đọc/ghi
+```
+Chạy thử cục bộ: `node tools/dev-server.mjs --port 8788 --db tests/out/dev.sqlite` rồi mở http://127.0.0.1:8788/ (trang tự vào chế độ cloud, DB trống → khung Khởi tạo).
+
+### Lược đồ D1
+`docs(collection, id, owner, class_id, data JSON|NULL, updated_at)` khoá (collection,id) `WITHOUT ROWID`; chỉ mục `(owner,collection)`, `(class_id,collection)`, `(updated_at)`.
+`owner`/`class_id` do máy chủ tự suy (uid → id với progress/askLog/noticeReads/users → owner → tid → by; classId → classIds[0] → lớp đầu của học sinh).
+`data = NULL` = bia mộ (để `sync` báo xoá); bia mộ cũ bị xoá khi dọn năm học. `sessions(token = SHA-256(token), uid, expires_at)` 30 ngày.
+`meta`: `rev` (đổi users/classes → máy chủ nạp lại bộ đệm danh bạ), `epoch` (đổi vai trò/lớp/khoá, dọn/khôi phục năm học → trình duyệt tải lại toàn bộ).
+
+### API (`/api/…`, JSON, lỗi `{error:{code,message}}` tiếng Việt)
+`GET config` · `POST login|logout|password` · `GET sync?since=&epoch=&refresh=` · `GET doc/<col>/<id>` · `GET list/<col>?owner=&class_id=&since=` ·
+`POST write {ops:[{op:set|merge|delete,col,id,data}]}` (≤ 200 thao tác, 1 lượt D1 batch, kết quả từng thao tác) · `POST quiz/submit|quiz/remove` ·
+`POST admin/users {action:create|update|resetPassword|setLocked|delete|importCSV}` · `POST admin/seed` (chỉ khi chưa có người dùng) ·
+`POST admin/archive {action:export|purge|restore}`. Giới hạn: body 1 MB (8 MB cho seed/khôi phục), 1 doc ≤ 512 KB, id ≤ 200 ký tự, không có `/`.
+CORS: chỉ cùng nguồn (Origin khác → 403, không trả Access-Control-Allow-*). Mọi request trừ login/config/seed cần `Authorization: Bearer <token>`.
+Lớp truy cập DB chỉ dùng `prepare().bind().all()/first()/run()` + `batch()` → chạy trên D1 thật và shim node:sqlite.
+Danh bạ (users + classes) đệm trong isolate; mỗi request kiểm `meta.rev` (gộp chung lượt đọc phiên trong 1 batch).
+
+### CloudStore (trình duyệt)
+- Đệm dữ liệu người dùng được thấy trong bộ nhớ + IndexedDB (`tt-cloud`), con trỏ `since` → mở lại trang = HEAD trang + `GET config` + `GET sync?since` (2 request API).
+- `sync` thăm dò mỗi 120 s khi tab hiển thị (dừng khi ẩn; hiện lại sau > 15 s thì đồng bộ ngay); độ chồng 15 s để không lỡ lượt ghi đang commit.
+  Đề tới giờ mở/đóng: client gửi `refresh=qid` để máy chủ trả lại đề/đáp án (luật theo thời gian không làm doc đổi).
+- Ghi lạc quan + hàng đợi gộp: cùng doc trong 1,5 s (tối đa 6 s) gộp thành 1 thao tác; cả hàng đợi gửi 1 `POST write`. Lời hứa `set/update/delete`
+  xong ngay (như LocalStore — app cũ nối chuỗi ghi theo lời hứa); máy chủ từ chối → lấy lại bản máy chủ + `STORE.onError` (trạng thái "Chỉ xem"/"Chưa lưu được").
+  Bản sync cũ hơn lượt ghi vừa được xác nhận của chính máy này bị bỏ qua (`ackAt`).
+- Hàng đợi lưu `localStorage["tt.cloud.queue"]`: rớt mạng/đóng tab/tải lại không mất; thử lại lùi dần 2→30 s và khi có sự kiện `online`; `pagehide` gửi `keepalive`.
+  Tải lại khi mất mạng: `index.js` nhớ lần trước là cloud (`tt.backend.last`) nên vẫn vào CloudStore với dữ liệu đệm.
+- Nộp bài kiểm tra cần mạng (máy chủ chấm); mất mạng → báo lỗi, bài làm vẫn trên màn hình (bản nháp v8 vẫn giữ).
+- `collection("lessons")` = bài gốc trong bộ nhớ (bật/tắt theo `settings/lessonsOff.ids`) + bài tự soạn từ máy chủ; `resources` = `SEED_RESOURCES` + máy chủ.
+
+### Bảng quyền máy chủ đang kiểm (chính là StoreRules = luật LocalStore v8)
+| Vai trò | Đọc | Ghi |
+|---|---|---|
+| học sinh | doc của mình; tiến độ + tài khoản bạn cùng lớp (xếp hạng); lớp/bài giao/buổi học/meta sổ điểm/thời khoá biểu lớp mình; thông báo gửi mình; đề đã phát hành cho lớp mình (câu hỏi ẩn trước giờ mở); đáp án chỉ khi `keyVisible`; phiếu báo đã duyệt; học phí của mình nếu là người lớn | progress/askLog/noticeReads của mình; submissions có `uid` = mình và id chứa `__<mình>__` (trừ bài nộp đề — chỉ qua `quiz/submit`) |
+| phụ huynh | như học sinh, cho các con | progress/askLog của con; noticeReads của mình |
+| giáo viên | học sinh/phụ huynh lớp mình và dữ liệu học tập của họ; đề/đáp án của mình | lớp mình (classes, assignments, sessions, attendance, gradebook khi chưa khoá, comments, grades, reports chưa duyệt, notices lớp/HS mình); settings/exams; bài/đề của mình giao cho lớp mình |
+| hiệu trưởng | toàn trung tâm | plan, notices, nhận xét giáo viên, settings/exams, vận hành (admissions, fees, timetable, reports, opslog); bài/đề; tạo HS/PH + sửa classIds/childIds |
+| admin | tất cả | tất cả (bài gốc chỉ bật/tắt); người dùng; archives; khởi tạo; xuất/dọn/khôi phục năm học |
+
+Mật khẩu: SHA-256(muối ngẫu nhiên 16 byte + ":" + mật khẩu) phía máy chủ, không bao giờ trả về trình duyệt (`stripDoc` bỏ `pw`/`password`).
+
+### Hạn chế bảo mật CÒN LẠI (chưa siết — có chủ đích, theo quyết định "bảo mật chưa ưu tiên")
+- Băm SHA-256 một vòng (không PBKDF2/bcrypt — giới hạn CPU của Workers miễn phí); mật khẩu ≥ 4 ký tự; **không giới hạn số lần đăng nhập sai**.
+- Token phiên lưu trong `localStorage` (lộ nếu trang bị XSS); hạn 30 ngày, không gia hạn trượt; tự đổi mật khẩu không huỷ phiên khác (admin đặt lại/khoá thì có huỷ).
+- `POST admin/seed` mở cho bất kỳ ai khi DB còn trống → phải khởi tạo ngay sau khi deploy.
+- Bia mộ (doc đã xoá) gửi cho mọi người đã đăng nhập khi sync (lộ `collection/id` của doc đã xoá, không lộ nội dung).
+- Không kiểm lược đồ từng trường của `data` (chỉ kiểu đối tượng + kích thước): người có quyền ghi một doc ghi được trường tuỳ ý trong doc đó
+  (ví dụ học sinh tự sửa `progress` của mình — tự cộng sao/mức thành thạo). Chỉ bài nộp đề được chấm phía máy chủ.
+- `startedAt` khi nộp đề do trình duyệt gửi (giống bản Supabase). Không chống CSRF ngoài kiểm Origin + token ở tiêu đề.
+- Thư mục gốc được phục vụ tĩnh trên Pages (build output `/`): mã nguồn `functions/`, `tests/`, `docs/` xem được công khai (không chứa bí mật).
+
+### Lưu gọn tiến độ (áp ở `saveProg` trong js/65-progress.js — mọi kho)
+`StoreRules.compactProgress`: `mastery[*].wrong` = chỉ số câu sai lần gần nhất (`"s<bước>.<câu>"` | `"s<bước>"`, ≤ 6; giáo viên xem qua `wrongText(L,w)` ở
+`js/62-program.js`, dữ liệu cũ dạng văn bản cắt còn 60 ký tự); `log` cũ hơn 45 ngày gộp thành 1 mục/loại `{t,s:tổng sao,k,n,agg:1}` (tổng sao, huy hiệu "wc",
+thử thách tuần giữ nguyên; chuỗi ngày liên tiếp > 45 ngày chỉ còn tính từ `done`); `tests[*].attempts[*].items` chỉ giữ câu sai (+ `nOk`).
+Giữ nguyên `done`, `quiz{best,total,n}`, `mastery{best,level,at,pAt,last}` → mức thành thạo, lưới giáo viên, phiếu báo không đổi. LocalStore migration một lần (`META.v9`).
+
+### LocalStore: bài gốc không còn trong localStorage
+`SEED_V = 4`: `tt.db.lessons` chỉ giữ bài Xưởng/tự soạn (không cờ `seed`); bài gốc nạp từ `data/*.js` vào bộ nhớ mỗi lần mở; cờ tắt bài gốc ở `tt.db.lessonsOff`.
+Kho cũ: lần mở đầu tiên đọc cờ `enabled:false` từ bản cũ rồi ghi lại → `tt.db.lessons` từ ~3,8 MB còn vài KB (kiểm trong `tests/walk_cloud.py`, phần local).
+
+### Lưu trữ cuối năm (`STORE.archive.build/purge/restore`, Cài đặt của admin, chạy cả local lẫn cloud)
+File JSON `{format:"trung-tam-archive", v, year, before, collections:{col:{id:{d,u}}}}` gồm mọi doc CHI TIẾT (`submissions, grades, attendance, sessions, comments,
+notices, noticeReads, askLog, fees, admissions`) có `updated_at` < mốc + bản sao `users, classes, progress, gradebook, reports, quizzes` để đọc lại.
+Dọn: xoá các doc chi tiết đó (+ bia mộ cũ), bỏ câu sai/nhật ký cũ trong progress, ghi `archives/<năm>` = tóm tắt theo học sinh (chuyên cần, số bài/điểm TB đề,
+sổ điểm, số phần đã học); giữ users (có `history` lớp), classes, gradebook, reports. Xác nhận: gõ `XOA`. "Nhập lại từ file": xem tóm tắt + bảng theo học sinh,
+"Khôi phục vào kho" (không ghi đè doc đang có). Local không có `updated_at` → lấy mốc trong doc (`updatedAt|at|taughtAt|createdAt|date|period`).
+
+### Số đo (máy chủ chạy thật trên shim D1 — `tests/walk_cloud.py`, in cuối log; `tests/out/walk_cloud.metrics.json`)
+| Đo | Kết quả |
+|---|---|
+| Buổi học mẫu (sau đăng nhập): 3 phần bài + 1 bài kiểm tra | 3 request API (1 write, 1 quiz/submit, 1 sync thăm dò); **2 lượt ghi doc** ≈ 8 hàng ghi D1 (×4 vì 3 chỉ mục); 50 hàng đọc |
+| Mở lại / tải lại trang khi đã đăng nhập | 2 request API (config + sync since) |
+| 200 phần bài (1 học sinh) | 29 lượt ghi doc trong 51 request (nhờ gộp ghi) |
+| 40 bài kiểm tra | 40 lượt ghi doc (1/bài) |
+| Dung lượng 1 học sinh × (200 phần bài + 40 bài kiểm tra) | tiến độ 63,7 KB (46,9 KB sau khi gộp nhật ký > 45 ngày) + bài nộp 26,9 KB = 84,2 KB dữ liệu; ≈ **93 KB/học sinh/năm** kể cả ước lượng chỉ mục |
+
+Ước số học sinh tối đa (gói miễn phí): lưu trữ 5 GB / ~0,1 MB ≈ 50.000 học sinh-năm; ghi 100.000 hàng/ngày / (~16 hàng/học sinh/ngày: buổi học 8 + giáo viên
+điểm danh/chấm ~8) ≈ 6.000 học sinh học mỗi ngày. **Giới hạn chặt nhất là 100.000 request Functions/ngày**: thăm dò 120 s ≈ 30 request/giờ mở tab
+→ ~3.000 học sinh-giờ/ngày (tăng `CFG.CLOUD_POLL_MS` để nới). Số hàng đọc của shim = hàng trả về (D1 tính hàng quét — có thể cao hơn).
+
+### Kiểm thử v9
+`tests/api_test.py` (API trên shim D1: đăng nhập, quyền từng vai trò, batch, sync since + bia mộ + epoch, nộp đề chấm phía máy chủ, quản trị người dùng,
+xuất/dọn/nhập lại năm học, body quá lớn, JSON hỏng, CORS) · `tests/walk_cloud.py` (Playwright 2 context "máy A/máy B", soạn đề → làm → sổ điểm, rớt mạng →
+tải lại → có mạng lại, tải lại giữ phiên, đếm request/lượt ghi, đo dung lượng; phần local: migration bài gốc + lưu gọn + lưu trữ năm học) · `tests/cloudlib.py`.
+Cả hai đã vào `tests/run_all.sh`. **Chưa chạy trên Cloudflare D1/Pages thật** (không có mạng/wrangler). Khác biệt có thể có: cách D1 tính "rows read/written"
+(shim đếm hàng trả về/hàng đổi; ước tính D1 = lượt ghi doc × 4 vì 3 chỉ mục), giới hạn câu lệnh/batch của D1, việc Pages đóng gói `import` ra ngoài `functions/`,
+tiêu đề `_headers` khi có Functions.

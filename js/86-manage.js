@@ -62,7 +62,7 @@ function gridDetail(prog,grade,T,cell){const k=kidById(cell.u);if(!k)return "";c
   const wrongT=[];if(t)(t.attempts||[]).forEach((a,ai)=>(a.items||[]).forEach(x=>{if(!x.ok){const q=ix[x.id];if(q)wrongT.push({ai,q})}}));
   return `<div class="stbox gdet" id="gdet"><div class="sthead"><h2>${esc(k.name)} · ${chLabel(prog,cell.ch)}. ${esc(c.title||"")}</h2><button class="btn ghost small" data-act="tg-cell-close">Đóng</button></div>
    <ul class="gparts">${parts.map(x=>{const m=(p.mastery||{})[x.L.id];return `<li>${msq(k.id,x.L.id)}<span><b>${stripTags(lesTitle(x.L,k))}</b><small>${mName(mLevel(k.id,x.L.id))}${m?" · tốt nhất "+Math.round(m.best*100)+"%":""}${(p.done||{})[x.L.id]?" · xong "+fmtDay(p.done[x.L.id]):""}</small>
-     ${m&&m.wrong&&m.wrong.length?`<ul class="gwrong">${m.wrong.map(w=>`<li>${x.L.tex?texInline(w):esc(w)}</li>`).join("")}</ul>`:""}</span></li>`}).join("")}</ul>
+     ${m&&m.wrong&&m.wrong.length?`<ul class="gwrong">${m.wrong.map(w0=>{const w=wrongText(x.L,w0);return `<li>${x.L.tex?texInline(w):esc(w)}</li>`}).join("")}</ul>`:""}</span></li>`}).join("")}</ul>
    ${t?`<h3>Kiểm tra chương: ${t.attempts.map((a,i)=>"lần "+(i+1)+" "+fmtPt(a.score)).join(" · ")}</h3>${wrongT.length?`<ul class="gwrong">${wrongT.slice(0,12).map(w=>`<li>Lần ${w.ai+1}: ${w.q.q||w.q.stem||esc(w.q.raw||"")}</li>`).join("")}</ul>`:`<p class="muted">Không có câu sai.</p>`}`:`<p class="muted">Chưa làm kiểm tra chương.</p>`}</div>`}
 /* CSV (UTF-8 BOM, dấu phẩy, mỗi ô trong ngoặc kép) */
 function tcCSV(c,kids){const {prog,grade}=gridCfg(c),T=treeOf(prog,grade),chs=[],seen=new Set();treeChapters(T).forEach(x=>{if(!seen.has(x.ch)){seen.add(x.ch);chs.push(x)}});

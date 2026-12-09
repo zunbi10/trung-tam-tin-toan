@@ -236,6 +236,15 @@ trong `profiles`, các hàm `i_teach_class`, `i_teach_student_in`, `gb_locked`, 
    Lưu ý: số phiếu thu tự tăng đọc-rồi-ghi `opslog/receiptSeq` ở trình duyệt — hai người cùng ghi thu một lúc có thể trùng số; trung tâm nhiều
    thu ngân nên chuyển sang hàm SQL `nextval` (chưa làm).
 
+## Nâng cấp v8 (giáo viên soạn bài, đề kiểm tra / ôn tập)
+
+1. Chạy lại toàn bộ `supabase/schema.sql` (mục v8 cuối phần 5, idempotent): hàm `v8_*`, policy bài tự soạn (`lessons` có `data.owner`), `quizzes`,
+   `quizKeys`, `docs_subs_write` mới (học sinh không ghi bài nộp kind `quiz`), trigger `docs_v8_guard` (bài gốc chỉ đọc trừ `enabled`; đề đã có bài nộp
+   bị khoá câu hỏi/đáp án), RPC `quiz_submit` + `quiz_remove` (security definer — chấm phía máy chủ, học sinh không đọc được đáp án).
+2. Không cần deploy lại Edge Function. Nạp dữ liệu mẫu v8 (bài + 2 đề của gv01 cho L6A): `node tools/seed-supabase.mjs --only lessons` (chạy sau khi đã có tài khoản gv01).
+3. Đã chạy trên PostgreSQL 16 cục bộ với giả lập `auth` (`python3 tests/sql_v8.py`: schema chạy hai lần không lỗi + 35 kiểm tra RLS/RPC/trigger), **chưa chạy trên Supabase thật**.
+   Hạn chế: học sinh đọc được nội dung câu hỏi (không đáp án) của đề đã phát hành trước giờ mở; giờ bắt đầu làm bài do trình duyệt gửi.
+
 ## Chưa kiểm chứng thực tế
 
 Người viết tài liệu **chưa có mạng tới Supabase** nên chưa chạy hệ thống thật. Tình trạng kiểm thử:

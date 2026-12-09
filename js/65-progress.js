@@ -16,6 +16,7 @@ function progOf(id){return S.progress[id]||{done:{}}}
 function saveProg(id){
   if(id===PREVIEW_ID) return;
   const doc=progOf(id);
+  if(window.StoreRules)StoreRules.compactProgress(doc); /* v9: lưu gọn tiến độ (js/store/rules.js) — áp dụng cho mọi kho (local/cloud/supabase) */
   ls.set(LS_PROG,S.progress);
   if(!db) return;
   S.sync="saving"; paintSync();

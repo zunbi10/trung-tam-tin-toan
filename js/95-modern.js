@@ -46,6 +46,8 @@ const MWG=(()=>{
     if(!canVT){update();after&&after();return null}
     vtN++;window.__vtCount=vtN;let t;
     try{t=document.startViewTransition(update)}catch(e){update();after&&after();return null}
+    /* v8: chuyển cảnh bị bỏ qua (bấm nhanh liên tiếp) → ready/finished reject "Transition was skipped": nuốt lỗi, không phải lỗi trang */
+    try{t.ready.catch(()=>{});t.finished.catch(()=>{})}catch(e){}
     if(after)t.updateCallbackDone.then(after,()=>{});return t}
   /* vẽ lại có chuyển cảnh; sau đó trả focus về nút vừa bấm (nếu còn) hoặc tiêu đề trang */
   function vtRender(focusSel){const hadFocus=document.activeElement&&document.activeElement!==document.body;

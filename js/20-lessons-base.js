@@ -307,10 +307,11 @@ function pracWidget(txt,P){
   const done=P.i>=txt.length, nx=txt[P.i]||"", acc=Math.round(txt.length/(txt.length+P.err)*100);
   const secs=P.t0?((P.t1||Date.now())-P.t0)/1000:0, wpm=secs>2?Math.round((P.i/5)/(secs/60)):0;
   const chars=[...txt].map((c,j)=>`<span class="${j<P.i?"pd":j===P.i?"pc"+(P.bad?" pbad":""):""}">${c===" "?"&nbsp;":c}</span>`).join("");
-  return `<div class="prac"><div class="ptext" aria-live="polite">${chars}</div>
+  return `<div class="prac" data-pracarea="1"><div class="ptext" aria-live="polite">${chars}</div>
+   ${done?"":`<button type="button" class="btn pracgo" data-act="prac-focus">${icn("pen")}<span>Chạm để gõ</span></button>`}
    ${done?`<p class="pdone">Xong! Chính xác ${acc}% · ${wpm} từ/phút <button class="btn ghost small" data-act="pracreset">Gõ lại</button></p>`
      :`<p class="pnext">Phím tiếp theo: <kbd>${nx===" "?"Phím cách":nx.toUpperCase()}</kbd> <span class="fdot ${FCLASS[FINGER[nx]]||""}"></span> ${FNAME[FINGER[nx]]||""} ${SIDE(nx)}<span class="pstat">${P.i}/${txt.length} · nhầm ${P.err}${wpm?` · ${wpm} từ/phút`:""}</span></p>`}
-   <div class="figs">${kb({color:true,hl:done?"":nx})}</div><p class="pkb">Dùng bàn phím thật của máy tính. Nhớ chuyển sang ENG.</p></div>`;
+   <div class="figs">${kb({color:true,hl:done?"":nx})}</div><p class="pkb"><span class="pkb-fine">Dùng bàn phím thật của máy tính. Nhớ chuyển sang ENG.</span><span class="pkb-touch">Chạm vào khung chữ (hoặc nút “Chạm để gõ”) để mở bàn phím. Tắt gõ tiếng Việt/tự sửa chữ nếu bàn phím tự thêm dấu.</span></p></div>`;
 }
 function curPracText(){
   if(S.view==="roomplay") return S.roomText;
@@ -392,7 +393,7 @@ function loadSkulpt(){
   if(window.Sk&&Sk.builtinFiles) return Promise.resolve();
   if(skulptP) return skulptP;
   const add=src=>new Promise((ok,bad)=>{const s=document.createElement("script");s.referrerPolicy="no-referrer";s.src=src;s.onload=ok;s.onerror=()=>bad(new Error("load"));document.head.appendChild(s)});
-  skulptP=add(SKULPT[0]).then(()=>add(SKULPT[1])).catch(e=>{skulptP=null;throw e});
+  skulptP=add(SKULPT[0]).then(()=>add(SKULPT[1])).then(()=>{if(typeof Sk==="undefined"||!Sk.configure)throw new Error("skulpt")}).catch(e=>{skulptP=null;throw e});
   return skulptP;
 }
 const VN_ERR=[[/NameError/,"Máy chưa biết tên này. Em kiểm tra chính tả, hoặc quên đặt chữ trong ngoặc kép?"],

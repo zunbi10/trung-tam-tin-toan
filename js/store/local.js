@@ -6,33 +6,35 @@
      STORE.admin.createUser / resetPassword / listUsers / importCSV / setLocked / updateUser / deleteUser
    Khóa localStorage: "tt.db" (meta) + "tt.db.<collection>" (từng collection) + "tt.session" (phiên). */
 window.LocalStore=(function(){
-  const KEY="tt.db", KEY_SESS="tt.session", SEED_V=3; /* v5: 2 = thêm lớp mẫu L9A + đổi id khóa kỹ năng (K2); v6: 3 = hiệu trưởng + dữ liệu quản lý mẫu */
+  const KEY="tt.db", KEY_SESS="tt.session", SEED_V=4; /* v9: 4 = bài gốc không còn lưu trong localStorage */ /* v5: 2 = thêm lớp mẫu L9A + đổi id khóa kỹ năng (K2); v6: 3 = hiệu trưởng + dữ liệu quản lý mẫu */
   /* v6: gradebook (sổ điểm: meta <lớp>__<ct> + điểm <lớp>__<ct>__<hs>), attendance (<lớp>__<ngày>__<hs>), sessions (buổi học), comments (nhận xét),
      notices (thông báo) + noticeReads/<uid> (đã đọc), plan/current (kế hoạch năm học) */
-  const COLS=["users","classes","progress","lessons","subjects","resources","assignments","settings","askLog","submissions","grades",
-    "gradebook","attendance","sessions","comments","notices","noticeReads","plan",
-    "admissions","timetable","fees","reports","opslog"]; /* v7c: vận hành — tuyển sinh, thời khoá biểu, sổ học phí, phiếu báo kết quả, nhật ký thao tác (số phiếu thu, ảnh chụp lên lớp) */
+  const COLS=window.StoreRules.COLS; /* v6–v8 + v9 archives: danh sách ở js/store/rules.js */
   const clone=o=>o==null?o:JSON.parse(JSON.stringify(o));
   const now=()=>Date.now();
-  const normCode=t=>String(t==null?"":t).normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/đ/gi,"d").toLowerCase().replace(/\s+/g,"");
-  const ROLES=["admin","principal","teacher","student","parent"];
+  const normCode=window.StoreRules.normCode;
   const lsGet=(k,d)=>{try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}};
   const lsSet=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}};
 
   /* ---------- dữ liệu ---------- */
-  const DB={}; let META=null;
+  const DB={}; let META=null, SEED_OFF=new Set();
   function load(){
     META=lsGet(KEY,null)||{v:0};
     COLS.forEach(c=>{DB[c]=lsGet(KEY+"."+c,null)||{}});
+    /* v9: kho cũ (≤ v3 seed) còn bài gốc trong tt.db.lessons → giữ cờ tắt; lần ghi đầu tiên (META.v 3 → 4) bỏ bài gốc khỏi localStorage */
+    SEED_OFF=new Set(lsGet(KEY+".lessonsOff",[]));Object.keys(DB.lessons).forEach(id=>{const d=DB.lessons[id];if(d&&d.seed&&d.enabled===false)SEED_OFF.add(id)});
     seed();
   }
   function seed(){
     let changed=false;
     const addMissing=(col,arr,fix)=>{(arr||[]).forEach(o=>{if(!o||!o.id||DB[col][o.id])return;DB[col][o.id]=Object.assign(clone(o),fix||{});changed=true})};
+    /* v9: bài gốc (seed) KHÔNG lưu vào localStorage nữa — nạp thẳng từ data/*.js vào bộ nhớ mỗi lần mở trang; chỉ lưu danh sách bài gốc admin đã tắt
+       (KEY.lessonsOff). Không đánh dấu "changed" để khỏi ghi lại toàn kho mỗi lần mở trang. */
+    const addSeedLessons=arr=>{(arr||[]).forEach(o=>{if(!o||!o.id||DB.lessons[o.id])return;DB.lessons[o.id]=Object.assign({},o,{enabled:!SEED_OFF.has(o.id),seed:true})})};
     if(!Object.keys(DB.users).length){addMissing("users",window.SEED_USERS);addMissing("classes",window.SEED_CLASSES)}
-    addMissing("lessons",window.SEED_LESSONS_MATH,{enabled:true,seed:true});
-    addMissing("lessons",window.SEED_LESSONS_TIN,{enabled:true,seed:true});
-    addMissing("lessons",window.SEED_LESSONS_KN,{enabled:true,seed:true}); /* v5: Tin kỹ năng (x-kn-…) */
+    addSeedLessons(window.SEED_LESSONS_MATH);
+    addSeedLessons(window.SEED_LESSONS_TIN);
+    addSeedLessons(window.SEED_LESSONS_KN); /* v5: Tin kỹ năng (x-kn-…) */
     /* v5: kho demo đã có từ trước (users không rỗng) → thêm lớp mẫu L9A + học sinh lớp 9 nếu còn thiếu (một lần) */
     if((META.v||0)<2&&DB.users.admin&&window.SEED_CLASSES){const c9=window.SEED_CLASSES.find(c=>c.id==="L9A");
       if(c9&&!DB.classes.L9A){DB.classes.L9A=clone(c9);(window.SEED_USERS||[]).filter(u=>(u.classIds||[]).includes("L9A")).forEach(u=>{if(!DB.users[u.id])DB.users[u.id]=clone(u)});changed=true}}
@@ -45,13 +47,18 @@ window.LocalStore=(function(){
     if(DB.users.admin&&!META.v6){seedV6();META.v6=1;changed=true}
     /* v7c: dữ liệu vận hành mẫu (thời khoá biểu, học phí, hồ sơ tuyển sinh) — một lần (META.v7c), cả kho cũ lẫn kho mới; chỉ thêm doc còn thiếu */
     if(DB.users.admin&&!META.v7c){seedV7c();META.v7c=1;changed=true}
+    /* v8: bài học + đề kiểm tra + bài ôn tập mẫu do gv01 soạn cho L6A — một lần (META.v8), chỉ thêm doc còn thiếu (cũng là migration kho cũ:
+       bài Xưởng cũ không có owner được giữ nguyên, coi là bài trung tâm chỉ admin sửa) */
+    if(DB.users.admin&&!META.v8){seedV8();META.v8=1;changed=true}
+    /* v9: migration lưu gọn tiến độ (câu sai → tối đa 6 mục ngắn, nhật ký cũ gộp, câu đúng của kiểm tra chương gộp thành số) — một lần (META.v9) */
+    if(!META.v9){Object.values(DB.progress).forEach(p=>window.StoreRules.compactProgress(p));META.v9=1;changed=true}
     /* v3 (chỉ KNTT): doc bài seed đã có trong kho mà khác bản seed mới (ví dụ còn books.ctst, nội dung đã thẩm định lại) → thay bằng bản seed
        (giữ cờ enabled). Doc id dạng x-toan{6,7,8}-… / x-tin{6,7,8}-… không còn trong seed mà là doc seed cũ (seed:true) hoặc còn books.ctst → xóa
        (bài lớn M4, bài chỉ có ở CTST). Bài Xưởng soạn (không có cờ seed, không có ctst) giữ nguyên; tiến độ không bị đụng tới. */
     const seedAll=[].concat(window.SEED_LESSONS_MATH||[],window.SEED_LESSONS_TIN||[],window.SEED_LESSONS_KN||[]).filter(o=>o&&o.id);
     if(seedAll.length){const byId={};seedAll.forEach(o=>byId[o.id]=o);
       Object.keys(DB.lessons).forEach(id=>{const d=DB.lessons[id],o=byId[id];
-        if(o){const cur=Object.assign({},d);delete cur.enabled;delete cur.seed;if(JSON.stringify(cur)!==JSON.stringify(o)){DB.lessons[id]=Object.assign(clone(o),{enabled:d&&d.enabled===false?false:true,seed:true});changed=true}return}
+        if(o){const cur=Object.assign({},d);delete cur.enabled;delete cur.seed;if(JSON.stringify(cur)!==JSON.stringify(o)){DB.lessons[id]=Object.assign({},o,{enabled:d&&d.enabled===false?false:true,seed:true});changed=true}return}
         if(/^x-(toan|tin)[6789]-|^x-kn-/.test(id)&&d&&(d.seed||(d.books&&d.books.ctst))){delete DB.lessons[id];changed=true}})}
     /* M5 (bài Toán lớn → bài nhỏ): seed mới có 278 bài nhỏ, mỗi bài ghi `parent` = id bài lớn cũ (96 id).
        Khi nạp seed mà kho localStorage còn doc lessons của bài lớn cũ thì XÓA doc đó, để trang không hiện song song bài cũ.
@@ -61,9 +68,12 @@ window.LocalStore=(function(){
     if(seedM.length){const ids=new Set(seedM.map(o=>o&&o.id)),parents=new Set(seedM.map(o=>o&&o.parent).filter(Boolean));
       Object.keys(DB.lessons).forEach(id=>{if(/^x-toan[678]-/.test(id)&&!ids.has(id)&&parents.has(id)){delete DB.lessons[id];changed=true}})}
     addMissing("resources",window.SEED_RESOURCES,{seed:true});
-    if(changed||META.v!==SEED_V){META={v:SEED_V,seededAt:META.seededAt||now(),trk:META.trk,v6:META.v6,v7c:META.v7c};lsSet(KEY,META);COLS.forEach(c=>lsSet(KEY+"."+c,DB[c]))}
+    if(changed||META.v!==SEED_V){META={v:SEED_V,seededAt:META.seededAt||now(),trk:META.trk,v6:META.v6,v7c:META.v7c,v8:META.v8,v9:META.v9};lsSet(KEY,META);COLS.forEach(c=>persist(c))}
   }
-  const persist=col=>lsSet(KEY+"."+col,DB[col]);
+  /* v9: lessons chỉ lưu bài tự soạn/Xưởng (không có cờ seed) + danh sách id bài gốc đang tắt */
+  const persist=col=>{if(col!=="lessons")return lsSet(KEY+"."+col,DB[col]);const own={},off=[];
+    Object.keys(DB.lessons).forEach(id=>{const d=DB.lessons[id];if(!d)return;if(d.seed){if(d.enabled===false)off.push(id)}else own[id]=d});
+    SEED_OFF=new Set(off);lsSet(KEY+".lessonsOff",off);return lsSet(KEY+".lessons",own)};
   /* v6: dữ liệu quản lý mẫu, sinh XÁC ĐỊNH (băm theo mã học sinh + chỉ số buổi, không Math.random): điểm danh 2 tuần (2 buổi/tuần/lớp),
      vài cột điểm Toán, buổi học sắp tới, 2 thông báo, kế hoạch năm học. Ngày tính từ ngày nạp seed (00:00). Chỉ thêm doc còn thiếu. */
   function seedV6(){const hash=s=>{let h=2166136261;for(const c of String(s)){h^=c.charCodeAt(0);h=Math.imul(h,16777619)>>>0}return h};
@@ -106,6 +116,13 @@ window.LocalStore=(function(){
     [["Nguyễn Hữu Phúc",6,"Toán","Lê Thị Sen","0900 000 101","new","Muốn học buổi tối thứ 3"],["Trần Bảo Châu",7,"Toán","Trần Văn Lộc","0900 000 102","consulted","Đã làm thử bài kiểm tra đầu vào"],
      ["Phạm Gia Hưng",8,"Lập trình Python","Phạm Thu Trà","0900 000 103","new",""]].forEach((a,i)=>put("admissions","adm-demo-"+(i+1),{name:a[0],grade:a[1],program:a[2],parentName:a[3],parentPhone:a[4],status:a[5],note:a[6],by:"admin",createdAt:T0-864e5*(3-i)}));
     ["timetable","fees","admissions","opslog"].forEach(persist)}
+  /* v8: tách câu hỏi đề thành phần công khai (quizzes) + đáp án (quizKeys). Dùng chung cho seed; trình soạn (js/68-quiz.js) có bản giống hệt. */
+  const splitQuiz=full=>window.StoreRules.splitQuiz(full); /* v8: dùng chung js/store/rules.js */
+  function seedV8(){const S8=window.SEED_V8;if(!S8)return;const T0=now(),D=864e5;
+    (S8.lessons||[]).forEach(o=>{if(!o||!o.id||DB.lessons[o.id]||(o.owner&&!DB.users[o.owner]))return;DB.lessons[o.id]=Object.assign(clone(o),{createdAt:T0-2*D,updatedAt:T0-2*D})});
+    (S8.quizzes||[]).forEach(o=>{if(!o||!o.id||DB.quizzes[o.id]||(o.owner&&!DB.users[o.owner]))return;
+      const f=Object.assign(clone(o),{openAt:T0-D,closeAt:T0+30*D,createdAt:T0-2*D,updatedAt:T0-2*D}),sp=splitQuiz(f);DB.quizzes[o.id]=sp.pub;DB.quizKeys[o.id]=sp.key});
+    ["lessons","quizzes","quizKeys"].forEach(persist)}
   /* v5 (K2): đổi id khóa kỹ năng — van-phong → word/excel, ai-tu-duy → tu-duy/ai-an-toan, may-tinh L2 → go-phim L2.
      Chuyển một lần (cờ META.trk): bài nộp dự án submissions/proj__<uid>__<khóa>__L<level> + điểm grades cùng id (đổi id, track, level),
      mục "buổi khóa" trong assignments, và classes.tracks. Bảng đổi: CURRICULUM.trackIdMap ("khóa:level" → "khóa mới:level mới").
@@ -123,13 +140,10 @@ window.LocalStore=(function(){
       if(nt.join()!==c.tracks.join()){c.tracks=nt;n++}});
     META=Object.assign({},META,{trk:1});return true}
 
-  /* ---------- lớp & quan hệ ---------- */
-  const classIdsOf=u=>{if(!u)return [];const s=new Set(u.classIds||[]);
-    Object.entries(DB.classes).forEach(([cid,c])=>{if(!c)return;if((c.studentIds||[]).includes(u.id)||(c.teacherIds||[]).includes(u.id))s.add(cid)});return [...s]}; /* v7c: khoá doc (doc lớp ghi qua set() không có trường id) */
-  const childIdsOf=u=>u&&u.role==="parent"?(u.childIds||[]):[];
-  const childClassIds=u=>{const s=new Set();childIdsOf(u).forEach(id=>classIdsOf(DB.users[id]).forEach(c=>s.add(c)));return [...s]};
-  const sameClass=(a,b)=>{const A=classIdsOf(a);return classIdsOf(b).some(c=>A.includes(c))};
-  function userView(u){if(!u)return null;const c=clone(u);delete c.password;c.classIds=classIdsOf(u);if(c.role!=="parent")delete c.childIds;c.mode=c.mode||(c.role==="student"?"kid":"adult");return c}
+  /* ---------- lớp & quan hệ + quyền: dùng chung js/store/rules.js (StoreRules) với máy chủ Cloudflare ---------- */
+  const R=window.StoreRules.makeRules({users:()=>DB.users,classes:()=>DB.classes,get:(c,i)=>DB[c]&&DB[c][i],now,
+    quizSubs:(qid,uid)=>Object.values(DB.submissions).filter(s=>s&&s.kind==="quiz"&&s.quizId===qid&&(!uid||s.uid===uid))});
+  const classIdsOf=R.classIdsOf, userView=R.userView;
 
   /* ---------- phiên đăng nhập ---------- */
   let CUR=null; const authCbs=[];
@@ -150,95 +164,18 @@ window.LocalStore=(function(){
   const denied=m=>({code:"permission-denied",message:m||"Tài khoản này không có quyền thực hiện thao tác."});
   const curUser=()=>{if(!CUR)auth.current();return CUR?DB.users[CUR.id]||null:null};
 
-  /* ---------- quyền ---------- */
-  /* v3: bài nộp (submissions) và điểm chấm (grades): doc.uid = học sinh */
-  const teachesStudent=(me,uid)=>{const t=DB.users[uid];return !!t&&t.role==="student"&&sameClass(me,t)};
-  /* v6: người nhận thông báo (giống hàm SQL notice_for_me) */
-  function noticeFor(me,n){if(!me||!n)return false;if(me.role==="admin"||me.role==="principal"||n.by===me.id)return true;const sc=n.scope||{},r=me.role;
-    if(sc.type==="users"){const u=sc.uids||[];return u.includes(me.id)||childIdsOf(me).some(k=>u.includes(k))}
-    if((n.roles||[]).length&&!n.roles.includes(r))return false;
-    if(sc.type==="all")return true;
-    const mine=r==="parent"?childClassIds(me):classIdsOf(me);
-    if(sc.type==="class")return mine.includes(sc.classId);
-    if(sc.type==="grade")return mine.some(c=>DB.classes[c]&&+DB.classes[c].grade===+sc.grade);
-    return false}
-  const inClass=(uid,cid)=>classIdsOf(DB.users[uid]).includes(cid);
-  const gbLocked=(cid,prog)=>{const m=DB.gradebook[cid+"__"+prog];return !!(m&&m.locked)};
-  function canRead(col,id,doc){
-    const me=curUser();
-    if(["lessons","subjects","resources","settings"].includes(col))return true;
-    if(!me)return false; if(me.role==="admin"||me.role==="principal")return true; /* v6: hiệu trưởng đọc toàn trung tâm */
-    const r=me.role;
-    if(col==="plan")return true;
-    if(col==="noticeReads")return id===me.id;
-    if(col==="notices")return noticeFor(me,doc);
-    if(col==="sessions"){const cid=doc&&doc.classId;return !!cid&&(r==="parent"?childClassIds(me):classIdsOf(me)).includes(cid)}
-    if(col==="gradebook"||col==="attendance"){const cid=doc&&doc.classId,u=doc&&doc.uid;if(!cid)return false;
-      if(!u)return col==="gradebook"&&(r==="parent"?childClassIds(me):classIdsOf(me)).includes(cid); /* meta sổ điểm: thành viên lớp */
-      if(u===me.id)return true;if(r==="parent")return childIdsOf(me).includes(u);if(r==="teacher")return classIdsOf(me).includes(cid)&&teachesStudent(me,u);return false}
-    if(col==="comments"){if(!doc)return false;if(doc.kind==="teacher")return doc.tid===me.id;const u=doc.uid;if(u===me.id)return true;
-      if(r==="parent")return childIdsOf(me).includes(u);if(r==="teacher")return teachesStudent(me,u);return false}
-    if(col==="progress"||col==="askLog"){if(id===me.id)return true;const t=DB.users[id];if(!t)return false;
-      if(r==="parent")return childIdsOf(me).includes(id);
-      if(r==="teacher")return t.role==="student"&&sameClass(me,t);
-      if(r==="student")return t.role==="student"&&sameClass(me,t); /* bảng xếp hạng trong lớp */
-      return false}
-    if(col==="users"){if(id===me.id)return true;const t=DB.users[id];if(!t)return false;
-      if(r==="parent")return childIdsOf(me).includes(id);
-      if(r==="teacher")return (t.role==="student"&&sameClass(me,t))||(t.role==="parent"&&(t.childIds||[]).some(c=>DB.users[c]&&sameClass(me,DB.users[c])));
-      if(r==="student")return t.role==="student"&&sameClass(me,t);
-      return false}
-    if(col==="classes"){if(r==="parent")return childClassIds(me).includes(id);return classIdsOf(me).includes(id)}
-    if(col==="assignments"){const cid=doc&&doc.classId;if(!cid)return false;if(r==="parent")return childClassIds(me).includes(cid);return classIdsOf(me).includes(cid)}
-    if(col==="submissions"||col==="grades"){const u=doc&&doc.uid;if(!u)return false;if(u===me.id)return true;
-      if(r==="parent")return childIdsOf(me).includes(u);if(r==="teacher")return teachesStudent(me,u);return false}
-    /* v7c: học phí — phụ huynh đọc khoản của con, học sinh người lớn đọc khoản của mình; giáo viên/học sinh nhỏ không đọc.
-       thời khoá biểu — thành viên lớp, giáo viên dạy buổi đó, phụ huynh của học sinh trong lớp. phiếu báo — giáo viên lớp; PH/HS chỉ khi đã duyệt.
-       admissions, opslog: chỉ admin + hiệu trưởng (đã trả true ở trên). */
-    if(col==="fees"){const u=doc&&doc.uid;if(!u)return false;if(r==="parent")return childIdsOf(me).includes(u);if(r==="student")return u===me.id&&me.mode==="adult";return false}
-    if(col==="timetable"){const cid=doc&&doc.classId;if(!doc)return false;if(r==="teacher")return doc.teacherId===me.id||classIdsOf(me).includes(cid);
-      if(r==="parent")return childClassIds(me).includes(cid);if(r==="student")return classIdsOf(me).includes(cid);return false}
-    if(col==="reports"){if(!doc)return false;const u=doc.uid;if(r==="teacher")return classIdsOf(me).includes(doc.classId)&&teachesStudent(me,u);
-      if(doc.status!=="approved")return false;if(r==="parent")return childIdsOf(me).includes(u);if(r==="student")return u===me.id;return false}
-    return false;
-  }
-  function canWrite(col,id,doc,old){
-    const me=curUser(); if(!me)return false; if(me.role==="admin")return true; const r=me.role;
-    if(col==="noticeReads")return id===me.id;
-    /* v6: hiệu trưởng chỉ ghi thông báo, kế hoạch, nhận xét giáo viên, phạm vi đề */
-    if(r==="principal"){if(col==="plan"||col==="notices")return true;
-      if(["admissions","fees","timetable","reports","opslog"].includes(col))return true; /* v7c: vận hành */if(col==="settings")return id==="exams";
-      if(col==="comments")return (doc||old||{}).kind==="teacher"&&(!old||old.kind==="teacher");return false}
-    if(col==="plan")return false;
-    if(col==="notices"){if(r!=="teacher")return false;if(old&&old.by!==me.id)return false;if(!doc)return true;if(doc.by!==me.id)return false;const sc=doc.scope||{},mine=classIdsOf(me);
-      if(sc.type==="class")return mine.includes(sc.classId);if(sc.type==="users")return (sc.uids||[]).length>0&&sc.uids.every(u=>teachesStudent(me,u));return false}
-    if(col==="sessions"){if(r!=="teacher")return false;const mine=classIdsOf(me);return [doc&&doc.classId,old&&old.classId].filter(Boolean).every(c=>mine.includes(c))&&!!((doc&&doc.classId)||(old&&old.classId))}
-    if(col==="gradebook"||col==="attendance"){if(r!=="teacher")return false;const mine=classIdsOf(me),ds=[doc,old].filter(Boolean);if(!ds.length)return false;
-      for(const d of ds){if(!mine.includes(d.classId))return false;if(d.uid&&!(teachesStudent(me,d.uid)&&inClass(d.uid,d.classId)))return false}
-      if(col==="gradebook"){const d=ds[0];if(gbLocked(d.classId,d.prog))return false; /* sổ đã khóa: chỉ quản trị mở */
-        if(!d.uid&&String(id)!==d.classId+"__"+d.prog)return false; if(d.uid&&String(id)!==d.classId+"__"+d.prog+"__"+d.uid)return false}
-      return true}
-    if(col==="comments"){if(r!=="teacher")return false;const ds=[doc,old].filter(Boolean);return ds.length>0&&ds.every(d=>d.kind!=="teacher"&&teachesStudent(me,d.uid))&&(!doc||doc.by===me.id)}
-    if(col==="progress"||col==="askLog"){if(id===me.id)return true;if(r==="parent")return childIdsOf(me).includes(id);return false}
-    if(col==="classes"){return r==="teacher"&&classIdsOf(me).includes(id)}
-    if(col==="submissions"){const u=doc&&doc.uid,ou=old&&old.uid;return r==="student"&&u===me.id&&(!ou||ou===me.id)&&String(id).includes("__"+me.id+"__")}
-    if(col==="grades"){const u=doc&&doc.uid,ou=old&&old.uid;return r==="teacher"&&!!u&&teachesStudent(me,u)&&(!ou||ou===u)}
-    if(col==="settings"){return r==="teacher"&&id==="exams"} /* giáo viên chỉnh phạm vi đề */
-    /* v7c: giáo viên ghi phiếu báo của học sinh lớp mình (id <lớp>__<kỳ>__<hs>), không ghi/sửa phiếu đã duyệt */
-    if(col==="reports"){if(r!=="teacher")return false;const ds=[doc,old].filter(Boolean);if(!ds.length)return false;
-      for(const d of ds){if(d.status==="approved"||!classIdsOf(me).includes(d.classId)||!(teachesStudent(me,d.uid)&&inClass(d.uid,d.classId)))return false}
-      return !doc||String(id)===doc.classId+"__"+doc.term+"__"+doc.uid}
-    if(col==="assignments"){if(r!=="teacher")return false;const mine=classIdsOf(me);const cid=doc&&doc.classId,ocid=old&&old.classId;
-      if(ocid&&!mine.includes(ocid))return false; if(cid&&!mine.includes(cid))return false; return !!(cid||ocid)}
-    return false; /* users, lessons, subjects, resources, settings: chỉ admin */
-  }
+  /* ---------- quyền (bảng quyền: js/store/rules.js) ---------- */
+  const quizVisible=(me,q)=>R.quizVisible(me,q), keyVisible=(me,qid)=>R.keyVisible(me,qid);
+  const quizSubs=(qid,uid)=>Object.values(DB.submissions).filter(s=>s&&s.kind==="quiz"&&s.quizId===qid&&(!uid||s.uid===uid));
+  const canRead=(col,id,doc)=>R.canRead(curUser(),col,id,doc);
+  const canWrite=(col,id,doc,old,del)=>R.canWrite(curUser(),col,id,doc,old,del);
 
   /* ---------- db kiểu Firestore ---------- */
   const subs=[]; const pending=new Set(); let flushT=null;
   function snapOf(col){const docs=Object.keys(DB[col]||{}).filter(id=>canRead(col,id,DB[col][id])).map(id=>docSnap(col,id));
     return {docs,size:docs.length,empty:!docs.length,docChanges:()=>[],metadata:{fromCache:false,hasPendingWrites:false}}}
   const docSnap=(col,id)=>{const d=DB[col]&&DB[col][id];return {id,exists:!!d,data:()=>d?stripDoc(col,clone(d)):undefined,metadata:{fromCache:false,hasPendingWrites:false}}};
-  function stripDoc(col,d){if(col==="users"&&d){delete d.password;d.classIds=classIdsOf(d)}return d}
+  const stripDoc=(col,d)=>R.stripDoc(curUser(),col,d);
   function notify(col){pending.add(col);if(flushT)return;flushT=setTimeout(()=>{flushT=null;const cols=[...pending];pending.clear();
     cols.forEach(c=>subs.slice().forEach(s=>{if(s.col===c){try{s.cb(snapOf(c))}catch(e){console.error(e)}}}))},0)}
   function renotifyAll(){COLS.forEach(notify)}
@@ -252,7 +189,7 @@ window.LocalStore=(function(){
       update(d){if(!d||typeof d!=="object")return Promise.reject({code:"invalid-argument",message:"Dữ liệu phải là một đối tượng."});
         const old=DB[col][id];const v=Object.assign({},old||{},clone(d));if(!canWrite(col,id,v,old))return Promise.reject(denied());
         DB[col][id]=v;if(!persist(col))return Promise.reject({code:"quota_exceeded",message:"Bộ nhớ đầy."});notify(col);return Promise.resolve()},
-      delete(){const old=DB[col][id];if(!canWrite(col,id,old,old))return Promise.reject(denied());delete DB[col][id];persist(col);notify(col);return Promise.resolve()}
+      delete(){const old=DB[col][id];if(!canWrite(col,id,old,old,true))return Promise.reject(denied());delete DB[col][id];persist(col);notify(col);return Promise.resolve()}
     }}
   const db={
     doc(path){const [col,id]=splitPath(path);return docRef(col,id)},
@@ -262,33 +199,33 @@ window.LocalStore=(function(){
         doc(id){return docRef(col,id)}}}
   };
 
+  /* ---------- v8: nộp / xoá đề (thay cho RPC quiz_submit / quiz_remove ở Supabase); chấm bằng StoreRules.qzGrade (dùng chung máy chủ) ---------- */
+  const canManageQuiz=(me,q)=>R.canManageQuiz(me,q);
+  const quiz={
+    /* o = {answers:{chỉ số câu: đáp án}, startedAt} → {id, doc, key|null} */
+    submit(qid,o){const me=curUser(),r=R.quizSubmit(me,qid,o,DB.quizzes[qid],DB.quizKeys[qid]);if(r.err)return Promise.reject(r.err);const id=r.id,doc=r.doc;
+      DB.submissions[id]=doc;persist("submissions");notify("submissions");notify("quizKeys");
+      return Promise.resolve({id,doc:clone(doc),key:keyVisible(me,qid)?clone(DB.quizKeys[qid]):null})},
+    /* xoá đề: có bài nộp thì phải truyền {withSubs:true} (xoá cả bài nộp + điểm chấm) */
+    remove(qid,o){const me=curUser(),q=DB.quizzes[qid];if(!q)return Promise.resolve({removed:0});if(!canManageQuiz(me,q))return Promise.reject(denied());
+      const subs=quizSubs(qid);if(subs.length&&!(o&&o.withSubs))return Promise.reject({code:"has-submissions",message:"Đề đã có "+subs.length+" bài nộp."});
+      Object.keys(DB.submissions).forEach(id=>{const s=DB.submissions[id];if(s&&s.kind==="quiz"&&s.quizId===qid){delete DB.submissions[id];delete DB.grades[id]}});
+      delete DB.quizzes[qid];delete DB.quizKeys[qid];["submissions","grades","quizzes","quizKeys"].forEach(c=>{persist(c);notify(c)});return Promise.resolve({removed:subs.length})}
+  };
+
   /* ---------- quản trị ---------- */
   const isAdmin=()=>{const m=curUser();return !!m&&m.role==="admin"};
   /* v7c: hiệu trưởng xếp lớp từ hồ sơ tuyển sinh — tạo tài khoản học sinh/phụ huynh; sửa lớp (classIds) của học sinh, danh sách con (childIds) của phụ huynh */
   const isPrincipal=()=>{const m=curUser();return !!m&&m.role==="principal"};
-  const principalPatchOK=(u,patch)=>isPrincipal()&&!!u&&["student","parent"].includes(u.role)&&Object.keys(patch||{}).every(k=>k==="classIds"||k==="childIds");
-  function validUser(o,isNew){const e=[];
-    const code=normCode(o.code);if(!/^[a-z0-9_.-]{2,30}$/.test(code))e.push("Mã đăng nhập chỉ gồm chữ không dấu, số, dấu chấm/gạch (2–30 ký tự).");
-    if(isNew&&Object.values(DB.users).some(u=>u&&normCode(u.code||u.id)===code))e.push("Mã đăng nhập “"+code+"” đã có.");
-    if(!o.name||String(o.name).trim().length<1)e.push("Thiếu tên.");
-    if(!ROLES.includes(o.role))e.push("Vai trò phải là admin, principal, teacher, student hoặc parent.");
-    if(isNew&&(!o.password||String(o.password).length<4))e.push("Mật khẩu cần ít nhất 4 ký tự.");
-    if(o.birthYear!=null&&o.birthYear!==""&&!(Number.isInteger(+o.birthYear)&&+o.birthYear>1900&&+o.birthYear<2100))e.push("Năm sinh không hợp lệ.");
-    return e}
-  function mkUser(o){const code=normCode(o.code);const u={id:code,code,name:String(o.name).trim(),role:o.role,password:String(o.password),createdAt:now()};
-    if(o.classIds&&o.classIds.length)u.classIds=o.classIds.map(String);
-    if(o.role==="parent")u.childIds=(o.childIds||[]).map(String);
-    if(o.birthYear!=null&&o.birthYear!=="")u.birthYear=+o.birthYear;
-    u.mode=o.mode==="adult"?"adult":"kid";
-    if(o.mathGrade)u.mathGrade=+o.mathGrade; if(o.program)u.program=o.program;
-    return u}
+  const principalPatchOK=(u,patch)=>R.principalPatchOK(curUser(),u,patch);
+  const validUser=(o,isNew)=>R.validUser(o,isNew), mkUser=o=>window.StoreRules.mkUser(o);
   function linkClasses(u){(u.classIds||[]).forEach(cid=>{const c=DB.classes[cid];if(!c)return;const k=u.role==="teacher"?"teacherIds":"studentIds";c[k]=c[k]||[];if(!c[k].includes(u.id)){c[k].push(u.id)}});persist("classes");notify("classes")}
   const admin={
     createUser(o){o=o||{};if(!isAdmin()&&!(isPrincipal()&&["student","parent"].includes(o.role)))return Promise.reject(denied());const e=validUser(o,true);if(e.length)return Promise.reject({code:"invalid-argument",message:e.join(" ")});
       const u=mkUser(o);DB.users[u.id]=u;persist("users");linkClasses(u);notify("users");return Promise.resolve(userView(u))},
     updateUser(id,patch){const u=DB.users[id];if(!isAdmin()&&!principalPatchOK(u,patch))return Promise.reject(denied());if(!u)return Promise.reject({code:"not-found",message:"Không có người dùng."});
       const o=Object.assign({},u,patch||{},{code:u.code});const e=validUser(o,false);if(e.length)return Promise.reject({code:"invalid-argument",message:e.join(" ")});
-      ["name","role","classIds","childIds","birthYear","mode","mathGrade","program","locked","history","status","graduatedYear"].forEach(k=>{if(patch&&k in patch){if(patch[k]==null||patch[k]==="")delete u[k];else u[k]=patch[k]}});
+      window.StoreRules.USER_PATCH.forEach(k=>{if(patch&&k in patch){if(patch[k]==null||patch[k]==="")delete u[k];else u[k]=patch[k]}});
       persist("users");linkClasses(u);notify("users");return Promise.resolve(userView(u))},
     resetPassword(id,np){if(!isAdmin())return Promise.reject(denied());const u=DB.users[id];if(!u)return Promise.reject({code:"not-found",message:"Không có người dùng."});
       np=String(np||"");if(np.length<4)return Promise.reject({code:"invalid-argument",message:"Mật khẩu cần ít nhất 4 ký tự."});u.password=np;persist("users");return Promise.resolve()},
@@ -302,10 +239,7 @@ window.LocalStore=(function(){
       return Promise.resolve(Object.keys(DB.users).filter(id=>canRead("users",id,DB.users[id])).map(id=>userView(DB.users[id])))},
     importCSV(text){if(!isAdmin())return Promise.reject(denied());
       const lines=String(text||"").split(/\r?\n/).map(l=>l.trim()).filter(Boolean);const created=[],errors=[];
-      lines.forEach((line,i)=>{const cells=line.split(/[,;\t]/).map(x=>x.trim().replace(/^"|"$/g,""));
-        if(i===0&&/^(code|ma|mã)/i.test(cells[0]))return;
-        const [code,name,role,password,cls,birthYear,mode]=cells;
-        const o={code,name,role:(role||"student").toLowerCase(),password,classIds:cls?cls.split(/[|\s]+/).filter(Boolean):[],birthYear,mode:(mode||"").toLowerCase()};
+      lines.forEach((line,i)=>{const o=window.StoreRules.parseCSVLine(line,i);if(!o)return;
         const e=validUser(o,true);const badCls=o.classIds.filter(c=>!DB.classes[c]);if(badCls.length)e.push("Lớp không tồn tại: "+badCls.join(", ")+".");
         if(e.length){errors.push({line:i+1,text:line,msg:e.join(" ")});return}
         const u=mkUser(o);DB.users[u.id]=u;linkClasses(u);created.push(userView(u))});
@@ -313,6 +247,18 @@ window.LocalStore=(function(){
     /* tiện ích demo */
     resetAll(){try{Object.keys(localStorage).filter(k=>k===KEY||k.startsWith(KEY+".")||k===KEY_SESS).forEach(k=>localStorage.removeItem(k))}catch(e){}CUR=null;COLS.forEach(c=>DB[c]={});META={v:0};seed();renotifyAll()}
   };
+  /* ---------- v9: lưu trữ cuối năm học (logic chung StoreRules.buildArchive; máy chủ dùng cột updated_at, ở đây lấy mốc thời gian trong doc) ---------- */
+  const docTime=d=>{if(!d)return 0;const t=+(d.updatedAt||d.at||d.taughtAt||d.createdAt||0);if(t)return t;const m=String(d.date||d.period||"").match(/^(\d{4})-(\d{2})(?:-(\d{2}))?/);
+    return m?new Date(+m[1],+m[2]-1,+(m[3]||1)).getTime():0};
+  const allDocs=()=>{const out=[];COLS.forEach(c=>Object.keys(DB[c]||{}).forEach(i=>{const d=DB[c][i];if(!d||(c==="lessons"&&d.seed))return;out.push({c,i,d,u:docTime(d)})}));return out};
+  const archive={
+    build(opt){if(!isAdmin())return Promise.reject(denied());return Promise.resolve(window.StoreRules.buildArchive(allDocs(),opt).file)},
+    purge(opt){if(!isAdmin())return Promise.reject(denied());const A=window.StoreRules.buildArchive(allDocs(),opt),cols=new Set();
+      A.deletes.forEach(x=>{delete DB[x.c][x.i];cols.add(x.c)});A.puts.forEach(x=>{DB[x.c][x.i]=clone(x.d);cols.add(x.c)});
+      cols.forEach(c=>{persist(c);notify(c)});return Promise.resolve({deleted:A.deletes.length,file:A.file})},
+    restore(file){if(!isAdmin())return Promise.reject(denied());let docs;try{docs=window.StoreRules.archiveDocs(file)}catch(e){return Promise.reject(e)}
+      let n=0;const cols=new Set();docs.forEach(x=>{if(DB[x.c][x.i])return;DB[x.c][x.i]=clone(x.d);cols.add(x.c);n++});cols.forEach(c=>{persist(c);notify(c)});return Promise.resolve({restored:n})}
+  };
   load();
-  return {kind:"local",auth,db,admin,_normCode:normCode};
+  return {kind:"local",auth,db,admin,quiz,archive,_normCode:normCode,_splitQuiz:splitQuiz};
 })();

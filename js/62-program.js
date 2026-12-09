@@ -105,11 +105,14 @@ function mBar(v,label){return `<span class="mbar" title="${label||""}"><i style=
 function runScore(L,kid){let got=0,tot=0;const wrong=[],p=progOf(kid);
   L.steps.forEach((st,i)=>{const key=L.id+"-"+(i+1);
     if(st.mquiz){const n=st.mquiz.questions.length;tot+=n;const b=(S.mqBest||{})[key];
-      if(b){got+=b.sc;wrong.push(...b.wrong)}else{const qk=L.steps.findIndex(s=>s.mquiz)===i?L.id:L.id+"#s"+(i+1),q=(p.quiz||{})[qk];got+=q?Math.min(n,q.best):0}}
-    else if(st.mnum){tot+=1;const Z=(S.mn||{})[key];if(Z&&Z.status==="ok"&&!Z.tries)got+=1;else wrong.push(st.mnum.raw)}
-    else if(st.mtf){tot+=1;const Z=(S.tf||{})[key];const b=Z?Math.max(Z.best||0,Z.n||0):0;got+=b/4;if(b<4)wrong.push(st.mtf.raw)}});
+      if(b){got+=b.sc;wrong.push(...b.wrong.map(w=>{const qi=st.mquiz.questions.findIndex(x=>x.rq===w);return qi>=0?"s"+(i+1)+"."+qi:w}))}else{const qk=L.steps.findIndex(s=>s.mquiz)===i?L.id:L.id+"#s"+(i+1),q=(p.quiz||{})[qk];got+=q?Math.min(n,q.best):0}}
+    else if(st.mnum){tot+=1;const Z=(S.mn||{})[key];if(Z&&Z.status==="ok"&&!Z.tries)got+=1;else wrong.push("s"+(i+1))}
+    else if(st.mtf){tot+=1;const Z=(S.tf||{})[key];const b=Z?Math.max(Z.best||0,Z.n||0):0;got+=b/4;if(b<4)wrong.push("s"+(i+1))}}); /* v9: lưu chỉ số câu sai ("s<bước>.<câu>" | "s<bước>"), giáo viên xem qua wrongText() */
   if(!tot)return {score:S.quizWrong?MCFG.familiar:1,wrong:[]};
-  return {score:got/tot,wrong:wrong.slice(0,6).map(x=>String(x).slice(0,200))}}
+  return {score:got/tot,wrong:wrong.slice(0,6).map(x=>String(x).slice(0,60))}}
+/* v9: chỉ số câu sai → nội dung câu (đọc từ bài trong bộ nhớ); dữ liệu cũ (văn bản) trả nguyên */
+function wrongText(L,w){const m=String(w).match(/^s(\d+)(?:\.(\d+))?$/);if(!m||!L||!L.steps)return String(w);const st=L.steps[+m[1]-1];if(!st)return String(w);
+  if(m[2]!=null&&st.mquiz){const q=st.mquiz.questions[+m[2]];return q?String(q.rq||q.q||""):String(w)}return String((st.mnum&&st.mnum.raw)||(st.mtf&&st.mtf.raw)||w)}
 function masteryFinish(p,L,kid){if(!L||L.preview)return;const r=runScore(L,kid);p.mastery=p.mastery||{};const o=p.mastery[L.id]||{},now=Date.now();
   const best=Math.max(o.best||0,r.score);let level=lvFromScore(best);if(o.level==="mastered")level="mastered";
   p.mastery[L.id]={best:Math.round(best*1000)/1000,level,at:now,pAt:level==="proficient"||level==="mastered"?(o.pAt||now):null,last:Math.round(r.score*1000)/1000,wrong:r.wrong};
@@ -126,7 +129,7 @@ function subsSubscribe(){if(!window.STORE)return;const sd=STORE.db,on=(col,obj)=
 
 /* ---------- thanh chương trình (thay công tắc Tin | Toán) ---------- */
 function progNav(){const k=curKid();if(!k||isAdult(k)||(S.who&&S.who.preview))return "";
-  const cur=["home","subject","me","games","gameplay","room","roomplay"].includes(S.view)?(S.prog==="skills"?"tracks":S.prog||"home"):["track","cert"].includes(S.view)?"tracks":(S.prog||"");
+  const cur=S.view==="me"?"":["home","subject","games","gameplay","room","roomplay"].includes(S.view)?(S.prog==="skills"?"tracks":S.prog||"home"):["track","cert"].includes(S.view)?"tracks":(S.prog||"");
   const it=[["home","Trang chủ"],["toan","Toán"]].concat(tinOn()?[["tin","Tin học"]]:[]).concat([["tracks",TRACKS_NAME()]]); /* v5: Tin SGK ẩn → chỉ còn "Tin kỹ năng" */
   return `<nav class="progsw" aria-label="Chương trình">${it.map(([id,n])=>`<button data-act="prog" data-id="${id}" aria-pressed="${cur===id}" title="${n}"${cur===id?' aria-current="page"':""}>${navLabel(id,n)}</button>`).join("")}</nav>`}
 function progSwitch(){return progNav()}

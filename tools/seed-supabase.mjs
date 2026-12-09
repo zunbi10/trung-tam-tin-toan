@@ -122,6 +122,21 @@ try {
     const rows = SEED_LESSONS.filter(l => l && l.id).map(l => ({ collection: "lessons", id: l.id, data: { ...l, enabled: true, seed: true }, updated_at: nowIso }));
     await upsertDocs(rows); summary.lessons = rows.length;
   }
+  /* ---- v8: bài học + đề mẫu của giáo viên (data/seed-v8.js): owner mã → uuid; đề tách quizzes (không đáp án) + quizKeys ---- */
+  if (ONLY.includes("lessons")) {
+    let S8 = {}; try { S8 = loadData("seed-v8.js").SEED_V8 || {}; } catch (e) {}
+    const T0 = Date.now(), D = 864e5, own = c => idByCode.get(normCode(c)) || c, rows = [];
+    (S8.lessons || []).forEach(l => rows.push({ collection: "lessons", id: l.id, data: { ...l, owner: own(l.owner), createdAt: T0, updatedAt: T0 }, updated_at: nowIso }));
+    (S8.quizzes || []).forEach(q => { const full = { ...q, owner: own(q.owner), openAt: T0 - D, closeAt: T0 + 30 * D, createdAt: T0, updatedAt: T0 };
+      const pub = JSON.parse(JSON.stringify(full)), key = { quizId: q.id, owner: full.owner, classIds: full.classIds, answers: [] };
+      pub.questions = full.questions.map(x => { const o = {}, k = {};
+        ["id","type","text","opts","items","unit","points","lv","ch","src","fig"].forEach(f => { if (x[f] != null) o[f] = x[f]; });
+        ["a","answers","tol","why","solution","checklist"].forEach(f => { if (x[f] != null) k[f] = x[f]; });
+        if (x.type === "tf") { o.items = x.items.map(it => ({ s: it.s })); k.items = x.items.map(it => ({ a: !!it.a, why: it.why || "" })); }
+        key.answers.push(k); return o; });
+      delete pub.id; rows.push({ collection: "quizzes", id: q.id, data: pub, updated_at: nowIso }, { collection: "quizKeys", id: q.id, data: key, updated_at: nowIso }); });
+    if (rows.length) { await upsertDocs(rows); summary.lessons += (S8.lessons || []).length; }
+  }
   /* ---- tài nguyên ---- */
   if (ONLY.includes("resources")) {
     const rows = SEED_RESOURCES.filter(r => r && r.id).map(r => ({ collection: "resources", id: r.id, data: { ...r, seed: true }, updated_at: nowIso }));

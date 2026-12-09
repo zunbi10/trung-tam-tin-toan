@@ -76,7 +76,7 @@ function vAdminUsers(){const st=AD();const users=Object.values(USERS).sort((a,b)
    <label class="sf"><span>Nội dung CSV</span><textarea id="ad-csv" class="stcode" rows="8" spellcheck="false" placeholder="hs011,Nguyễn Văn B,student,hs123,L6A,2015">${esc(st.csv||"")}</textarea></label>
    <div class="stactions"><button class="btn" data-act="ad-csv-save">Nhập</button><button class="btn ghost" data-act="ad-csv-cancel">Đóng</button></div>
    ${st.csvRes?`<ul class="stimp">${st.csvRes.created.map(u=>`<li class="ok"><span>✓</span><div><b>${esc(u.name)}</b> <small>${esc(u.code)} · ${roleName(u.role)}</small></div></li>`).join("")}${st.csvRes.errors.map(e=>`<li class="bad"><span>✗</span><div><b>Dòng ${e.line}</b> <small>${esc(e.text)}</small><ul><li>${esc(e.msg)}</li></ul></div></li>`).join("")}</ul>`:""}</div>`:""}
-  <div class="ptable"><table><thead><tr><th>Mã</th><th>Tên</th><th>Vai trò</th><th>Lớp / Con</th><th>Năm sinh</th><th></th></tr></thead><tbody>${users.map(userRow).join("")}</tbody></table></div>`}
+  <div class="ptable"><table class="cardtab usertab"><thead><tr><th>Mã</th><th>Tên</th><th>Vai trò</th><th>Lớp / Con</th><th>Năm sinh</th><th></th></tr></thead><tbody>${users.map(userRow).join("")}</tbody></table></div>`}
 function vAdminClasses(){const st=AD(),cs=classList(),N=st.newClass;
   const teachers=Object.values(USERS).filter(u=>u.role==="teacher"),students=ACCOUNTS.filter(k=>!k.mode);
   return `<section class="greet"><div><h1>Lớp</h1><p>${cs.length} lớp · gán giáo viên, thêm hoặc bớt học sinh.</p></div><div class="stbtns"><button class="btn" data-act="ad-class-new">＋ Tạo lớp</button></div></section>

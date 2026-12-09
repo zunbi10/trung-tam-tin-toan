@@ -213,10 +213,10 @@ function vLesson(){
       const key=S.les+"-"+S.step, isWeb=st.web!==undefined, code=(S.code[key]!==undefined)?S.code[key]:(isWeb?st.web:st.code);
       const pass=!!S.pass[key]||(isWeb&&!st.expectCode);
       body=`<div class="stepno"><span class="stepbig">${S.step}</span> Bước ${S.step} / ${L.steps.length} · ${isWeb?"Thực hành HTML":"Thực hành Python"}</div><p class="say">${st.t}</p>${st.tip?`<div class="tip"><b>Mẹo:</b> ${st.tip}</div>`:""}
-       <div class="ide${isWeb?" web":""}"><div class="edcol"><div class="edhead"><span>${isWeb?"HTML · gõ là thấy ngay":"Python"}</span>
+       ${ideTabsHTML(key,isWeb)}<div class="ide${isWeb?" web":""} tab-${ideTabOf(key)}"><div class="edcol" id="idecode" role="tabpanel" aria-labelledby="idt-code"><div class="edhead"><span>${isWeb?"HTML · gõ là thấy ngay":"Python"}</span>
          ${isWeb?"":`<button class="btn small run" data-act="run">▶ Chạy</button>`}<button class="btn ghost small" data-act="codereset">Code ban đầu</button></div>
-         <textarea id="ed" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" aria-label="Khung viết code">${esc(code)}</textarea></div>
-        <div class="outcol"><div class="edhead"><span>${isWeb?"Trang web":"Kết quả"}</span></div>${isWeb?`<div id="webprev"></div>`:`<pre id="pyout"><span class="pmuted">Nhấn ▶ Chạy để xem kết quả.</span></pre><div id="pyturtle" hidden></div>`}</div></div>
+         <textarea id="ed" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" aria-label="Khung viết code" inputmode="text" enterkeyhint="enter">${esc(code)}</textarea>${symBarHTML(isWeb)}</div>
+        <div class="outcol" id="ideout" role="tabpanel" aria-labelledby="idt-out"><div class="edhead"><span>${isWeb?"Trang web":"Kết quả"}</span>${isWeb?"":`<button class="btn small run idrun" data-act="run">▶ Chạy lại</button>`}</div>${isWeb?`<div id="webprev"></div>`:`<pre id="pyout"><span class="pmuted">Nhấn ▶ Chạy để xem kết quả.</span></pre><div id="pyturtle" hidden></div>`}</div></div>
        ${isWeb?"":ptBtnHTML(code)}
        <p id="passmsg" class="passmsg${pass?" ok":""}">${pass?"Đạt rồi! Nhấn “Xong bước này”.":(st.need||(isWeb?"":"Nhấn ▶ Chạy để hoàn thành bước này."))}</p>`;
       foot=`<button class="btn ghost" data-act="step" data-d="-1">← Quay lại</button><button class="btn" id="nextbtn" data-act="step" data-d="1" ${pass?"":"disabled"}>${S.step===L.steps.length?"Làm câu đố":"Xong bước này →"}</button>`;
@@ -307,8 +307,17 @@ function render(){
   const pv=S.who&&S.who.preview?`<div class="pvbar" role="status"><span><b>Đang xem trước bài</b> · tiến độ và sao không được lưu</span><button class="btn small" data-act="st-exitpv">← Về Xưởng soạn bài</button></div>`:"";
   try{const r=document.documentElement;r.dataset.shell=v==="login"?"auth":"app";r.dataset.view=v}catch(e){}
   if(v==="login")S.navMore=false;
+  /* v8.2: vẽ lại trang đăng nhập (dữ liệu nạp xong, đổi giao diện…) không được xoá chữ người dùng đang gõ:
+     giữ giá trị ô mã/mật khẩu, kiểu ô mật khẩu (Hiện/Ẩn), ô đang focus và vị trí con trỏ. Mật khẩu chỉ bỏ khi vẽ lại do bấm Đăng nhập. */
+  let keep=null;
+  if(v==="login"){const u=document.getElementById("luser"),pw=document.getElementById("lpass");
+    if(u&&pw){const ae=document.activeElement,ev=window.event;keep={u:u.value,p:(ev&&ev.type==="submit")?null:pw.value,pt:pw.type,
+      f:ae&&(ae===u||ae===pw)?ae.id:null,ss:ae&&ae.selectionStart,se:ae&&ae.selectionEnd}}}
   app.innerHTML = pv + v4Polish(v==="login"?vLogin():  v==="parent"?vParent():
                   V3_VIEWS[v]&&S.who?V3_VIEWS[v](): v==="subject"?vSubject(): v==="pick"?vHome(): v==="lesson"?adultize(vLesson()): v==="me"?vMe(): v==="room"?vRoom(): v==="roomplay"?vRoomPlay(): v==="games"?vGames(): v==="gameplay"?vGamePlay(): vHome());
+  if(keep){const u=document.getElementById("luser"),pw=document.getElementById("lpass");
+    if(u&&pw){u.value=keep.u;if(keep.p!==null){pw.value=keep.p;pw.type=keep.pt;const e=document.querySelector('[data-act="peek"]');if(e&&keep.pt==="text"){e.textContent="Ẩn";e.setAttribute("aria-label","Ẩn mật khẩu")}}
+      if(keep.f){const el=document.getElementById(keep.f);try{el.focus({preventScroll:true});if(keep.ss!=null)el.setSelectionRange(keep.ss,keep.se)}catch(e){}}}}
   afterRender();
 }
 /* v4: chuẩn hóa trình bày chung — nút quay lại thành breadcrumb (kèm tên trang hiện tại), bỏ mũi tên chữ trong nút */
@@ -317,6 +326,14 @@ function v4Polish(h){
     const cur=t1?stripTags(t1).replace(/\s+/g," ").trim().slice(0,70):"";return crumbs(`${b}${icn("chev-left")}<span>${t}</span></button>`,cur&&cur!==stripTags(t).trim()?esc(cur):"")});
   return h.replace(/(<button[^>]*>)←\s+(?=[^\s<])/g,(m,b)=>b+icn("chev-left")).replace(/([^\s>])\s+→\s*(<\/button>)/g,"$1$2").replace(/<span class="go">→<\/span>/g,`<span class="go">${icn("chev-right")}</span>`)
    .replace(/<span class="pkgo">([^<]*?)\s*→<\/span>/g,`<span class="pkgo">$1${icn("chev-right")}</span>`)}
+/* v8.2: bài Python/HTML trên điện thoại — hai tab Mã / Kết quả (Xem trước) và hàng phím ký hiệu (xử lý ở js/99-ui82.js) */
+let IDE_TAB={key:"",t:"code",err:false};
+function ideTabOf(key){return IDE_TAB.key===key?IDE_TAB.t:"code"}
+function ideTabsHTML(key,isWeb){const t=ideTabOf(key),err=IDE_TAB.key===key&&IDE_TAB.err;
+  const b=(id,lab,extra)=>`<button type="button" role="tab" id="idt-${id}" aria-controls="ide${id}" aria-selected="${t===id}" tabindex="${t===id?0:-1}" data-idetab="${id}">${lab}${extra||""}</button>`;
+  return `<div class="idetabs" role="tablist" aria-label="Chế độ xem bài thực hành">${b("code","Mã")}${b("out",isWeb?"Xem trước":"Kết quả",`<i class="idebad"${err?"":" hidden"}>Có lỗi</i>`)}</div>`}
+const SYM_PY=["Tab","(",")","[","]","{","}",":","\"","'","=","+","-","*","/","<",">","#","_",",","."],SYM_WEB=["Tab","<",">","/","=","\"","{","}",";",":","#","."];
+function symBarHTML(isWeb){return `<div class="symbar" role="toolbar" aria-label="Phím ký hiệu">${(isWeb?SYM_WEB:SYM_PY).map(s=>`<button type="button" tabindex="-1" data-sym="${s==="Tab"?"    ":esc(s)}" aria-label="${s==="Tab"?"Tab (4 dấu cách)":"Chèn "+esc(s)}">${s==="Tab"?"Tab ⇥":esc(s)}</button>`).join("")}</div>`}
 function curCodeStep(){if(S.view!=="lesson"||!S.les||S.step<1)return null;const st=lesById(S.les).steps[S.step-1];return st&&(st.code!==undefined||st.web!==undefined)?st:null}
 function setPass(ok,msg){const key=S.les+"-"+S.step;if(ok)S.pass[key]=true;const st=curCodeStep();const m=document.getElementById("passmsg"),n=document.getElementById("nextbtn");
   const p=!!S.pass[key];if(m){m.className="passmsg"+(p?" ok":ok===false?" warn":"");m.textContent=p?"Đạt rồi! Nhấn “Xong bước này”.":(msg||st.need||"")}if(n)n.disabled=!p}

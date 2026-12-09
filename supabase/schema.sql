@@ -11,7 +11,8 @@
 --   4. Trigger tự tạo profile khi có auth user mới (từ raw_user_meta_data)
 --   5. Chính sách RLS (Row Level Security) theo bảng quyền trong docs/KIEN-TRUC.md
 --   6. Bật Realtime cho bảng docs (và profiles)
---   (v6: hiệu trưởng + quản lý lớp · v7c: tuyển sinh, lên lớp, thời khoá biểu, học phí, phiếu báo — xem các mục cuối phần 5)
+--   (v6: hiệu trưởng + quản lý lớp · v7c: tuyển sinh, lên lớp, thời khoá biểu, học phí, phiếu báo · v8: bài giáo viên soạn,
+--    đề kiểm tra/ôn tập quizzes + quizKeys, RPC quiz_submit/quiz_remove, trigger chốt bài gốc/đề đã có bài nộp — xem các mục cuối phần 5)
 -- =====================================================================
 
 create extension if not exists pgcrypto;
@@ -484,6 +485,189 @@ create policy docs_reports_teacher on public.docs for all to authenticated
   with check (collection = 'reports' and coalesce(data->>'status','draft') <> 'approved'
          and public.i_teach_student_in(public.try_uuid(data->>'uid'), data->>'classId')
          and id = (data->>'classId') || '__' || (data->>'term') || '__' || (data->>'uid'));
+
+-- ===== v8: bài học giáo viên soạn (lessons có data.owner) + đề kiểm tra / ôn tập (quizzes, quizKeys) + bài nộp đề =====
+-- CHƯA chạy thử trên Supabase thật (không có môi trường) — cùng nguyên tắc với LocalStore (js/store/local.js: lessonVisible,
+-- quizVisible, keyVisible, v8Write, STORE.quiz.submit/remove). Xem docs/KIEN-TRUC.md mục v8.
+-- Lớp trong d.classIds đều là lớp tôi dạy (và không rỗng)
+create or replace function public.v8_classes_mine(d jsonb) returns boolean
+language sql stable security definer set search_path = public as $$
+  select jsonb_array_length(coalesce(d->'classIds','[]'::jsonb)) > 0
+     and not exists (select 1 from jsonb_array_elements_text(d->'classIds') c where not (c = any(public.my_class_ids())))
+$$;
+-- Bài tự soạn: admin/HT đọc hết; GV đọc bài mình + bài đã phát hành cho lớp mình/toàn trung tâm; HS/PH chỉ bài đã phát hành cho lớp mình (con)
+create or replace function public.v8_lesson_visible(d jsonb) returns boolean
+language sql stable security definer set search_path = public as $$
+  select case
+    when public.my_role() in ('admin','principal') then true
+    when public.my_role() = 'teacher' and d->>'owner' = auth.uid()::text then true
+    when coalesce(d->>'status','') <> 'published' then false
+    when jsonb_array_length(coalesce(d->'classIds','[]'::jsonb)) = 0 then true
+    when public.my_role() = 'parent' then exists (select 1 from jsonb_array_elements_text(d->'classIds') c where c = any(public.my_child_class_ids()))
+    else exists (select 1 from jsonb_array_elements_text(d->'classIds') c where c = any(public.my_class_ids())) end
+$$;
+-- Đề: admin/HT mọi đề; GV đề của mình; HS/PH đề đã phát hành giao cho lớp mình (lớp của con)
+create or replace function public.v8_quiz_visible(d jsonb) returns boolean
+language sql stable security definer set search_path = public as $$
+  select case
+    when public.my_role() in ('admin','principal') then true
+    when public.my_role() = 'teacher' then d->>'owner' = auth.uid()::text
+    when coalesce(d->>'status','') <> 'published' then false
+    when public.my_role() = 'parent' then exists (select 1 from jsonb_array_elements_text(d->'classIds') c where c = any(public.my_child_class_ids()))
+    else exists (select 1 from jsonb_array_elements_text(d->'classIds') c where c = any(public.my_class_ids())) end
+$$;
+-- Đáp án: HS chỉ đọc khi bài ôn tập đã mở; bài kiểm tra "ngay" + đã dùng hết lượt (hoặc đề đã đóng); "sau" + đề đã đóng; "khong": không bao giờ
+create or replace function public.v8_key_visible(qid text) returns boolean
+language plpgsql stable security definer set search_path = public as $$
+declare q jsonb; t bigint := (extract(epoch from now())*1000)::bigint; n int;
+begin
+  select data into q from public.docs where collection = 'quizzes' and id = qid;
+  if q is null then return false; end if;
+  if public.my_role() in ('admin','principal') then return true; end if;
+  if public.my_role() = 'teacher' then return q->>'owner' = auth.uid()::text; end if;
+  if public.my_role() <> 'student' or not public.v8_quiz_visible(q) then return false; end if;
+  if q->>'kind' = 'review' then return (q->>'openAt') is null or t >= (q->>'openAt')::bigint; end if;
+  select count(*) into n from public.docs where collection = 'submissions' and data->>'kind' = 'quiz' and data->>'quizId' = qid and data->>'uid' = auth.uid()::text;
+  if q->>'showAnswers' = 'ngay' then return n >= greatest(1, coalesce((q->>'maxAttempts')::int, 1)) or ((q->>'closeAt') is not null and t > (q->>'closeAt')::bigint); end if;
+  if q->>'showAnswers' = 'sau' then return (q->>'closeAt') is not null and t > (q->>'closeAt')::bigint; end if;
+  return false;
+end $$;
+grant execute on function public.v8_classes_mine(jsonb), public.v8_lesson_visible(jsonb), public.v8_quiz_visible(jsonb), public.v8_key_visible(text) to authenticated;
+
+-- lessons: bài trung tâm (không có owner) vẫn đọc công khai như cũ; bài tự soạn theo v8_lesson_visible
+drop policy if exists docs_public_select on public.docs;
+create policy docs_public_select on public.docs for select to authenticated using (
+  collection in ('subjects','resources','settings') or (collection = 'lessons' and not (data ? 'owner'))
+);
+drop policy if exists docs_authored_select on public.docs;
+create policy docs_authored_select on public.docs for select to authenticated using (
+  collection = 'lessons' and data ? 'owner' and public.v8_lesson_visible(data)
+);
+-- Ghi bài tự soạn: admin/HT mọi bài; GV chỉ bài mình (owner = mình) và chỉ phát hành cho lớp mình dạy
+drop policy if exists docs_authored_write on public.docs;
+create policy docs_authored_write on public.docs for all to authenticated
+  using (collection = 'lessons' and data ? 'owner' and coalesce(data->>'seed','') <> 'true' and (public.my_role() in ('admin','principal')
+         or (public.my_role() = 'teacher' and data->>'owner' = auth.uid()::text)))
+  with check (collection = 'lessons' and data ? 'owner' and coalesce(data->>'seed','') <> 'true' and (public.my_role() in ('admin','principal')
+         or (public.my_role() = 'teacher' and data->>'owner' = auth.uid()::text and public.v8_classes_mine(data))));
+-- Đề + đáp án
+drop policy if exists docs_quizzes_select on public.docs;
+create policy docs_quizzes_select on public.docs for select to authenticated using (collection = 'quizzes' and public.v8_quiz_visible(data));
+drop policy if exists docs_quizkeys_select on public.docs;
+create policy docs_quizkeys_select on public.docs for select to authenticated using (collection = 'quizKeys' and public.v8_key_visible(id));
+drop policy if exists docs_quizzes_write on public.docs;
+create policy docs_quizzes_write on public.docs for all to authenticated
+  using (collection in ('quizzes','quizKeys') and (public.my_role() in ('admin','principal') or (public.my_role() = 'teacher' and data->>'owner' = auth.uid()::text)))
+  with check (collection in ('quizzes','quizKeys') and data ? 'owner' and (public.my_role() in ('admin','principal')
+         or (public.my_role() = 'teacher' and data->>'owner' = auth.uid()::text and public.v8_classes_mine(data))));
+-- Bài nộp đề (id quiz__…, kind quiz): học sinh KHÔNG ghi trực tiếp — chỉ qua RPC quiz_submit (chấm phía máy chủ)
+drop policy if exists docs_subs_write on public.docs;
+create policy docs_subs_write on public.docs for all to authenticated
+  using (collection = 'submissions' and (public.my_role() = 'admin'
+         or (public.my_role() = 'student' and (data->>'uid') = auth.uid()::text and coalesce(data->>'kind','') <> 'quiz')))
+  with check (collection = 'submissions' and (public.my_role() = 'admin'
+         or (public.my_role() = 'student' and (data->>'uid') = auth.uid()::text and position(auth.uid()::text in id) > 0
+             and coalesce(data->>'kind','') <> 'quiz' and id not like 'quiz\_\_%')));
+
+-- Chốt chặn (trigger): bài gốc (data.seed = true) chỉ đọc — chỉ được đổi enabled/updatedAt, không xoá;
+-- đề đã có bài nộp: không đổi câu hỏi/kind/owner, không sửa đáp án, không xoá trực tiếp (dùng quiz_remove). service_role (tools/seed-supabase.mjs) bỏ qua.
+create or replace function public.tg_v8_guard() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare subs boolean;
+begin
+  if coalesce(auth.jwt()->>'role','') = 'service_role' or current_setting('tt.v8_bypass', true) = '1' then return coalesce(new, old); end if;
+  if old.collection = 'lessons' and coalesce(old.data->>'seed','') = 'true' then
+    if tg_op = 'DELETE' or (new.data - 'enabled' - 'updatedAt') is distinct from (old.data - 'enabled' - 'updatedAt') then
+      raise exception 'Bài gốc của trung tâm chỉ đọc — hãy nhân bản để sửa.' using errcode = '42501'; end if;
+  end if;
+  if old.collection in ('quizzes','quizKeys') then
+    select exists (select 1 from public.docs s where s.collection = 'submissions' and s.data->>'kind' = 'quiz' and s.data->>'quizId' = old.id) into subs;
+    if subs and (tg_op = 'DELETE' or old.collection = 'quizKeys' or new.data->'questions' is distinct from old.data->'questions'
+                 or new.data->>'kind' is distinct from old.data->>'kind' or new.data->>'owner' is distinct from old.data->>'owner') then
+      raise exception 'Đề đã có bài nộp: chỉ sửa được hạn, thời gian, trạng thái.' using errcode = '42501'; end if;
+  end if;
+  return coalesce(new, old);
+end $$;
+drop trigger if exists docs_v8_guard on public.docs;
+create trigger docs_v8_guard before update or delete on public.docs for each row execute function public.tg_v8_guard();
+
+-- Số trong câu trả lời ngắn: "12", "0,75", "0.75", "3/4" (bỏ khoảng trắng)
+create or replace function public.qz_num(t text) returns numeric
+language plpgsql immutable as $$
+declare s text := replace(replace(regexp_replace(coalesce(t,''), '\s', '', 'g'), '−', '-'), ',', '.'); b numeric;
+begin
+  if s ~ '^-?\d+(\.\d+)?/-?\d+(\.\d+)?$' then b := split_part(s,'/',2)::numeric; if b = 0 then return null; end if; return split_part(s,'/',1)::numeric / b; end if;
+  if s ~ '^-?\d+(\.\d+)?$' then return s::numeric; end if;
+  return null;
+end $$;
+-- Nộp bài: kiểm hạn, số lần, chấm phần khách quan bằng đáp án (học sinh không đọc được quizKeys), ghi submissions/quiz__<hs>__<đề>__<lần>.
+-- Trả {id, doc, key|null}. Lỗi: not-found | not-open | closed | max-attempts (khớp STORE.quiz.submit của LocalStore).
+create or replace function public.quiz_submit(p_quiz text, p_answers jsonb, p_started bigint default null) returns jsonb
+language plpgsql volatile security definer set search_path = public as $$
+declare me uuid := auth.uid(); q jsonb; k jsonb; t bigint := (extract(epoch from now())*1000)::bigint; st bigint; grace bigint := 120000;
+  prev int; n int; x jsonb; i int; kk jsonb; p numeric; a jsonb; pts numeric; cnt int;
+  auto numeric := 0; amax numeric := 0; emax numeric := 0; perq jsonb := '[]'::jsonb; essay jsonb := '[]'::jsonb; doc jsonb; sid text;
+begin
+  if me is null or public.my_role() <> 'student' then raise exception 'permission-denied' using errcode = '42501'; end if;
+  select data into q from public.docs where collection = 'quizzes' and id = p_quiz;
+  select data into k from public.docs where collection = 'quizKeys' and id = p_quiz;
+  if q is null or k is null or not public.v8_quiz_visible(q) then raise exception 'not-found'; end if;
+  st := least(t, coalesce(p_started, t));
+  if (q->>'openAt') is not null and st < (q->>'openAt')::bigint - grace then raise exception 'not-open'; end if;
+  if (q->>'closeAt') is not null and (st > (q->>'closeAt')::bigint or t > (q->>'closeAt')::bigint + grace
+      + case when q->>'kind' = 'test' then coalesce((q->>'minutes')::bigint, 0) * 60000 else 0 end) then raise exception 'closed'; end if;
+  select count(*), coalesce(max((data->>'attempt')::int), 0) into prev, n from public.docs
+   where collection = 'submissions' and data->>'kind' = 'quiz' and data->>'quizId' = p_quiz and data->>'uid' = me::text;
+  if q->>'kind' = 'test' and prev >= greatest(1, coalesce((q->>'maxAttempts')::int, 1)) then raise exception 'max-attempts'; end if;
+  for x, i in select value, (ordinality - 1)::int from jsonb_array_elements(q->'questions') with ordinality loop
+    kk := coalesce(k->'answers'->i, '{}'::jsonb); p := greatest(0, coalesce((x->>'points')::numeric, 0)); a := coalesce(p_answers, '{}'::jsonb)->(i::text); pts := 0;
+    if x->>'type' = 'essay' then
+      emax := emax + p;
+      essay := essay || jsonb_build_array(jsonb_build_object('idx', i, 'qid', x->>'id', 'max', p, 'text', left(coalesce(a #>> '{}', ''), 4000), 'problem', left(coalesce(x->>'text', ''), 800)));
+      perq := perq || jsonb_build_array(jsonb_build_object('max', p, 'essay', true));
+      continue;
+    end if;
+    if x->>'type' = 'mcq' then
+      if a is not null and jsonb_typeof(a) = 'number' and (a #>> '{}')::numeric = (kk->>'a')::numeric then pts := p; end if;
+    elsif x->>'type' = 'tf' then
+      select count(*) into cnt from jsonb_array_elements(coalesce(kk->'items', '[]'::jsonb)) with ordinality e(v, o) where a is not null and a->((o - 1)::text) = v->'a';
+      pts := (array[0, 0.1, 0.25, 0.5, 1]::numeric[])[least(cnt, 4) + 1] * p;
+    elsif x->>'type' = 'short' then
+      if public.qz_num(a #>> '{}') is not null and exists (select 1 from jsonb_array_elements_text(coalesce(kk->'answers', '[]'::jsonb)) ans
+          where public.qz_num(ans) is not null and abs(public.qz_num(ans) - public.qz_num(a #>> '{}')) <= greatest(coalesce((kk->>'tol')::numeric, 0), 1e-9)) then pts := p; end if;
+    end if;
+    amax := amax + p; auto := auto + pts;
+    perq := perq || jsonb_build_array(jsonb_build_object('pts', round(pts, 2), 'max', p, 'ok', p > 0 and pts >= p - 1e-9));
+  end loop;
+  sid := 'quiz__' || me::text || '__' || p_quiz || '__' || (n + 1);
+  doc := jsonb_build_object('kind', 'quiz', 'uid', me::text, 'classIds', to_jsonb(public.my_class_ids()), 'quizId', p_quiz, 'quizTitle', q->>'title',
+    'quizKind', q->>'kind', 'subj', coalesce(q->>'subj', 'toan'), 'grade', q->'grade', 'owner', q->>'owner', 'attempt', n + 1, 'startedAt', st, 'at', t,
+    'answers', coalesce(p_answers, '{}'::jsonb), 'status', case when emax > 0 then 'pending' else 'done' end,
+    'auto', round(auto, 2), 'autoMax', round(amax, 2), 'essayMax', round(emax, 2), 'max', round(amax + emax, 2), 'perQ', perq, 'essay', essay,
+    'score10', case when emax > 0 then null when amax + emax = 0 then 0 else round(auto / (amax + emax) * 10, 2) end);
+  insert into public.docs(collection, id, data, owner) values ('submissions', sid, doc, me);
+  return jsonb_build_object('id', sid, 'doc', doc, 'key', case when public.v8_key_visible(p_quiz) then k else null end);
+end $$;
+-- Xoá đề: chủ đề (GV) / admin / HT; có bài nộp thì phải p_with_subs = true (xoá cả bài nộp + điểm chấm). Trả số bài nộp đã xoá.
+create or replace function public.quiz_remove(p_quiz text, p_with_subs boolean default false) returns int
+language plpgsql volatile security definer set search_path = public as $$
+declare q jsonb; n int;
+begin
+  select data into q from public.docs where collection = 'quizzes' and id = p_quiz;
+  if q is null then return 0; end if;
+  if not (public.my_role() in ('admin','principal') or (public.my_role() = 'teacher' and q->>'owner' = auth.uid()::text)) then
+    raise exception 'permission-denied' using errcode = '42501'; end if;
+  select count(*) into n from public.docs where collection = 'submissions' and data->>'kind' = 'quiz' and data->>'quizId' = p_quiz;
+  if n > 0 and not coalesce(p_with_subs, false) then raise exception 'has-submissions'; end if;
+  perform set_config('tt.v8_bypass', '1', true);
+  delete from public.docs where collection = 'grades' and id in (select id from public.docs where collection = 'submissions' and data->>'kind' = 'quiz' and data->>'quizId' = p_quiz);
+  delete from public.docs where collection = 'submissions' and data->>'kind' = 'quiz' and data->>'quizId' = p_quiz;
+  delete from public.docs where collection in ('quizzes','quizKeys') and id = p_quiz;
+  perform set_config('tt.v8_bypass', '0', true);
+  return n;
+end $$;
+revoke all on function public.quiz_submit(text, jsonb, bigint), public.quiz_remove(text, boolean) from public;
+grant execute on function public.quiz_submit(text, jsonb, bigint), public.quiz_remove(text, boolean), public.qz_num(text) to authenticated;
 
 -- (collection "users" KHÔNG nằm trong docs — giao diện đọc/ghi bảng profiles.)
 

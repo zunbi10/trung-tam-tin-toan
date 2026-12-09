@@ -97,12 +97,20 @@ document.addEventListener("keydown",e=>{
   if(e.ctrlKey||e.metaKey||e.altKey||e.key.length!==1) return;
   if(e.target&&/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
   const P=S.prac||(S.prac={i:0,err:0}); if(P.i>=txt.length) return;
-  e.preventDefault();
-  if(!P.t0) P.t0=Date.now();
-  if(e.key.toLowerCase()===txt[P.i]){P.i++;P.bad=false}else{P.err++;P.bad=true}
-  if(P.i>=txt.length){P.t1=Date.now(); if(S.view==="roomplay") roomFinish();}
-  render();
+  e.preventDefault(); pracFeed(e.key);
 });
+/* Nhận một ký tự gõ vào bài luyện gõ (bàn phím thật hoặc ô nhập cho bàn phím ảo, xem js/97-mobile.js) */
+function pracFeed(chs,noRender){
+  const txt=curPracText(); if(!txt) return false;
+  const P=S.prac||(S.prac={i:0,err:0}); let n=0;
+  for(const ch of String(chs)){ if(P.i>=txt.length) break;
+    if(!P.t0) P.t0=Date.now();
+    const c=ch==="\u00a0"?" ":ch.toLowerCase();
+    if(c===txt[P.i]){P.i++;P.bad=false}else{P.err++;P.bad=true} n++;
+    if(P.i>=txt.length){P.t1=Date.now(); if(S.view==="roomplay") roomFinish();} }
+  if(n&&!noRender) render();
+  return n>0;
+}
 document.addEventListener("input",e=>{
   if(e.target.id!=="ed")return;S.code[S.les+"-"+S.step]=e.target.value;checkWeb();
 });

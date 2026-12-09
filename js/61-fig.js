@@ -154,14 +154,20 @@ ${[...Array(PALETTE).keys()].map(i=>`.fig .fg-c${i}{fill:var(--fg-c${i})}`).join
 
 /* ---------- dựng SVG ---------- */
 const WARNED=new Set();
+let K=1; /* v8.2: hệ số phóng cỡ chữ trong viewBox (figSVG(fig,{k})) để chữ hiển thị ≥12px khi hình bị co trên điện thoại */
+const FIGREG={}; /* v8.2: fig theo mã băm → dựng lại với k khác ở trình duyệt */
+function figHash(o){const s=JSON.stringify(o);let h=5381;for(let i=0;i<s.length;i++)h=((h<<5)+h+s.charCodeAt(i))|0;return "f"+(h>>>0).toString(36)}
 function figWarn(msg){if(WARNED.has(msg)||!root.console)return;WARNED.add(msg);console.warn(msg)}
-function figSVG(fig,opt){opt=opt||{};
+function figSVG(fig,opt){opt=opt||{};K=Math.max(1,Math.min(2.2,+opt.k||1));
   try{const c=figCheck(fig);if(c.errors.length){figWarn("[fig] bỏ qua hình lỗi: "+c.errors.slice(0,3).join(" | ")+" — "+(fig&&fig.alt||""));return ""}
-    return (fig.bars||fig.pie||fig.line)?chartSVG(fig,opt):geoSVG(fig,opt)}
-  catch(e){figWarn("[fig] không dựng được hình: "+(e&&e.message));return ""}}
+    fig0=fig;return (fig.bars||fig.pie||fig.line)?chartSVG(fig,opt):geoSVG(fig,opt)}
+  catch(e){figWarn("[fig] không dựng được hình: "+(e&&e.message));return ""}
+  finally{K=1}}
+let fig0=null;
 function wrap(W,H,alt,inner,opt,vb){const a=fesc(String(alt).trim());vb=vb||[0,0,W,H];W=vb[2];H=vb[3];
-  return `<svg class="fig" viewBox="${r1(vb[0])} ${r1(vb[1])} ${r1(W)} ${r1(H)}" width="${Math.round(W)}" height="${Math.round(H)}" style="max-width:${Math.round(W)}px" role="img" aria-label="${a}" xmlns="http://www.w3.org/2000/svg">${opt.standalone?STYLE_STANDALONE:""}<title>${a}</title>${inner}</svg>`}
-const txt=(x,y,t,cls,anchor)=>`<text x="${r1(x)}" y="${r1(y)}"${cls?` class="${cls}"`:""}${anchor&&anchor!=="middle"?` text-anchor="${anchor}"`:` text-anchor="middle"`}>${fesc(t)}</text>`;
+  let id="";if(!opt.standalone&&root.document&&fig0){const h=figHash(fig0);FIGREG[h]=fig0;id=` data-fid="${h}"${K>1?` data-k="${Math.round(K*100)/100}"`:""}`}
+  return `<svg class="fig"${id} viewBox="${r1(vb[0])} ${r1(vb[1])} ${r1(W)} ${r1(H)}" width="${Math.round(W)}" height="${Math.round(H)}" style="max-width:${Math.round(W)}px" role="img" aria-label="${a}" xmlns="http://www.w3.org/2000/svg">${opt.standalone?STYLE_STANDALONE:""}<title>${a}</title>${inner}</svg>`}
+const txt=(x,y,t,cls,anchor)=>`<text x="${r1(x)}" y="${r1(y)}"${cls?` class="${cls}"`:""}${K>1?` style="font-size:${r1((cls&&/fg-sm/.test(cls)?12:14)*K)}px"`:""}${anchor&&anchor!=="middle"?` text-anchor="${anchor}"`:` text-anchor="middle"`}>${fesc(t)}</text>`;
 function arrowHead(tip,dir,size){const d=nrm(dir),n=[-d[1],d[0]],s=size||8,b=sub(tip,mul(d,s));
   return `<polygon class="fg-ah" points="${[tip,add(b,mul(n,s*0.42)),sub(b,mul(n,s*0.42))].map(p=>r1(p[0])+","+r1(p[1])).join(" ")}"/>`}
 
@@ -199,13 +205,13 @@ function geoSVG(fig,opt){
     parts.ax+=`<line class="fg-ax" x1="${r1(xa[0])}" y1="${r1(xa[1])}" x2="${r1(xb[0])}" y2="${r1(xb[1])}"/><line class="fg-ax" x1="${r1(ya[0])}" y1="${r1(ya[1])}" x2="${r1(yb[0])}" y2="${r1(yb[1])}"/>`;
     parts.ax+=`<polygon class="fg-axh" points="${r1(xb[0])},${r1(xb[1])} ${r1(xb[0]-8)},${r1(xb[1]-4)} ${r1(xb[0]-8)},${r1(xb[1]+4)}"/><polygon class="fg-axh" points="${r1(yb[0])},${r1(yb[1])} ${r1(yb[0]-4)},${r1(yb[1]+8)} ${r1(yb[0]+4)},${r1(yb[1]+8)}"/>`;
     obst.push([xa,xb],[ya,yb]);
-    const put=(x,y,t,cls,an,skip)=>{const w=tw(t,12);const bx=an==="end"?[x-w-1,y-11,x+1,y+3]:an==="start"?[x-1,y-11,x+w+1,y+3]:[x-w/2-1,y-11,x+w/2+1,y+3];
+    const put=(x,y,t,cls,an,skip)=>{const w=tw(t,12*K),hu=11*K,hd=3*K;const bx=an==="end"?[x-w-1,y-hu,x+1,y+hd]:an==="start"?[x-1,y-hu,x+w+1,y+hd]:[x-w/2-1,y-hu,x+w/2+1,y+hd];
       if(skip&&boxes.some(b=>boxOverlap([bx[0]-3,bx[1],bx[2]+3,bx[3]],b)>0))return;boxes.push(bx);parts.tx+=txt(x,y,t,cls,an)};
-    if(x0===0&&y0===0){const o=X([0,0]);put(o[0]-5,o[1]+15,"O","fg-sm fg-mu","end")}
-    put(xb[0]-3,xb[1]-8,"x","fg-sm fg-mu");put(yb[0]+10,yb[1]+10,"y","fg-sm fg-mu","start");
+    if(x0===0&&y0===0){const o=X([0,0]);put(o[0]-5,o[1]+3+12*K,"O","fg-sm fg-mu","end")}
+    put(xb[0]-3,xb[1]-8,"x","fg-sm fg-mu");put(yb[0]+10,yb[1]+10*K,"y","fg-sm fg-mu","start");
     const fmt=v=>String(Math.round(v*100)/100).replace(".",",").replace("-","−");
-    for(let x=Math.ceil(A.x[0]/sx)*sx;x<=A.x[1]+1e-9;x+=sx){if(Math.abs(x)<1e-9)continue;const p=X([x,y0]);parts.ax+=`<line class="fg-ax" x1="${r1(p[0])}" y1="${r1(p[1]-3)}" x2="${r1(p[0])}" y2="${r1(p[1]+3)}"/>`;put(p[0],p[1]+15,fmt(x),"fg-sm fg-mu","middle",1)}
-    for(let y=Math.ceil(A.y[0]/sy)*sy;y<=A.y[1]+1e-9;y+=sy){if(Math.abs(y)<1e-9)continue;const p=X([x0,y]);parts.ax+=`<line class="fg-ax" x1="${r1(p[0]-3)}" y1="${r1(p[1])}" x2="${r1(p[0]+3)}" y2="${r1(p[1])}"/>`;put(p[0]-6,p[1]+4,fmt(y),"fg-sm fg-mu","end",1)}}
+    for(let x=Math.ceil(A.x[0]/sx)*sx;x<=A.x[1]+1e-9;x+=sx){if(Math.abs(x)<1e-9)continue;const p=X([x,y0]);parts.ax+=`<line class="fg-ax" x1="${r1(p[0])}" y1="${r1(p[1]-3)}" x2="${r1(p[0])}" y2="${r1(p[1]+3)}"/>`;put(p[0],p[1]+3+12*K,fmt(x),"fg-sm fg-mu","middle",1)}
+    for(let y=Math.ceil(A.y[0]/sy)*sy;y<=A.y[1]+1e-9;y+=sy){if(Math.abs(y)<1e-9)continue;const p=X([x0,y]);parts.ax+=`<line class="fg-ax" x1="${r1(p[0]-3)}" y1="${r1(p[1])}" x2="${r1(p[0]+3)}" y2="${r1(p[1])}"/>`;put(p[0]-6,p[1]+4*K,fmt(y),"fg-sm fg-mu","end",1)}}
   /* đa giác tô */
   (fig.polygons||[]).forEach(g=>{const pts=g.pts.map(n=>Q[n]),ps=pts.map(p=>r1(p[0])+","+r1(p[1])).join(" ");
     if(g.fill&&g.fill!=="none")parts.fill+=`<polygon class="fg-f-${g.fill}" points="${ps}"/>`;
@@ -252,9 +258,9 @@ function geoSVG(fig,opt){
   const dotted=fig.dots===false?[]:names.filter(n=>{if(/^_/.test(n))return false;return !(/^[a-z]$/.test(n)&&!((fig.segments||[]).some(s=>s.includes(n))||(fig.circles||[]).some(c=>c.c===n)))});
   dotted.forEach(n=>{const q=Q[n];parts.pt+=`<circle class="fg-pt" cx="${r1(q[0])}" cy="${r1(q[1])}" r="2.6"/>`;boxes.push([q[0]-3,q[1]-3,q[0]+3,q[1]+3])});
   /* ---- đặt nhãn: thử nhiều vị trí, chọn vị trí ít đè nét/chữ nhất ---- */
-  const FS=14;
+  const FS=14*K;
   const cost=bx=>{let c=0;for(const sg of obst){const g=boxSegGap(bx,sg[0],sg[1]);if(g<3)c+=(3-g)*40+(g===0?120:0)}
-    for(const b of boxes)c+=boxOverlap(bx,b)*6;
+    for(const b of boxes){const o=boxOverlap(bx,b);if(o>0)c+=o*6+150}
     if(bx[0]<1||bx[1]<1||bx[2]>W-1||bx[3]>H-1)c+=400;return c};
   const place=(cands,t,fs,cls)=>{let best=null;const w=tw(t,fs),h=fs*0.78;
     cands.forEach(cd=>{const cx=cd.x,cy=cd.y,bx=[cx-w/2-1,cy-h/2-1,cx+w/2+1,cy+h/2+1],c=cost(bx)+(cd.pen||0);if(!best||c<best.c)best={c,bx,cx,cy}});
@@ -272,16 +278,16 @@ function geoSVG(fig,opt){
   names.forEach(n=>{const pos=Lb[n];if(pos==="none")return;if(/^_/.test(n))return;const w=tw(n,FS),h=FS*0.78,q=Q[n];
     if(pos&&DIRS[pos]){const d=DIRS[pos],ex=Math.abs(d[0])*w/2+Math.abs(d[1])*h/2;const r=10+ex;place([{x:q[0]+d[0]*r,y:q[1]+d[1]*r},{x:q[0]+d[0]*(r+5),y:q[1]+d[1]*(r+5),pen:20}],n,FS);return}
     place(ptCands(n,w,h),n,FS)});
-  angLabels.forEach(L=>{const w=tw(L.t,12),c=[];[0,1,2,3].forEach(i=>[0,-0.25,0.25].forEach(dt=>{const r=L.R+w/2+i*5,b=L.bis+dt;c.push({x:L.o[0]+r*Math.cos(b),y:L.o[1]+r*Math.sin(b),pen:i*8+Math.abs(dt)*30})}));place(c,L.t,12,"fg-sm")});
-  (fig.texts||[]).forEach(t=>{const w=tw(t.t,13),c=[];
+  angLabels.forEach(L=>{const w=tw(L.t,12*K),c=[];[0,1,2,3,4,5,6].forEach(i=>[0,-0.25,0.25,-0.45,0.45].forEach(dt=>{const r=L.R+w/2+i*5,b=L.bis+dt;c.push({x:L.o[0]+r*Math.cos(b),y:L.o[1]+r*Math.sin(b),pen:i*8+Math.abs(dt)*30})}));place(c,L.t,12*K,"fg-sm")});
+  (fig.texts||[]).forEach(t=>{const w=tw(t.t,13*K),c=[];
     if(Array.isArray(t.mid)){const a=Q[t.mid[0]],b=Q[t.mid[1]],m=mul(add(a,b),0.5),d=nrm(sub(b,a));let nn=[-d[1],d[0]];
       const sd=t.side&&DIRS[t.side];if(sd){if(nn[0]*sd[0]+nn[1]*sd[1]<0)nn=mul(nn,-1)}else if((m[0]-cen[0])*nn[0]+(m[1]-cen[1])*nn[1]<0)nn=mul(nn,-1);
-      const ex=Math.abs(nn[0])*w/2+Math.abs(nn[1])*13*0.4;
+      const ex=Math.abs(nn[0])*w/2+Math.abs(nn[1])*13*K*0.4;
       [0,1,2,3,4].forEach(i=>[0,-0.18,0.18].forEach(sh=>{const r=8+ex+i*5,base=add(m,mul(sub(b,a),sh));c.push({x:base[0]+nn[0]*r,y:base[1]+nn[1]*r,pen:i*9+Math.abs(sh)*60})}));
       if(!sd)[0,1,2].forEach(i=>{const r=8+ex+i*5;c.push({x:m[0]-nn[0]*r,y:m[1]-nn[1]*r,pen:45+i*9})})}
     else{const q=typeof t.at==="string"?Q[t.at]:X(t.at),sd=t.side&&DIRS[t.side];const base=sd?add(q,mul(sd,12+w/2*Math.abs(sd[0]))):q;
-      c.push({x:base[0],y:base[1]});for(let k=0;k<8;k++){const a=k*Math.PI/4;[6,11,17].forEach((r,i)=>c.push({x:base[0]+r*Math.cos(a),y:base[1]+r*Math.sin(a),pen:12+i*10}))}}
-    place(c,t.t,13,"fg-sm")});
+      c.push({x:base[0],y:base[1]});for(let k=0;k<8;k++){const a=k*Math.PI/4;[6,11,17,w/2+8,w/2+16].forEach((r,i)=>c.push({x:base[0]+r*Math.cos(a),y:base[1]+r*Math.sin(a),pen:12+i*10}))}}
+    place(c,t.t,13*K,"fg-sm")});
   const inner=parts.grid+parts.fill+parts.ax+parts.plot+parts.ln+parts.mk+parts.pt+parts.tx;
   /* nhãn nằm sát mép → nới khung nhìn để chữ không bị cắt */
   let x0=0,y0=0,x1=W,y1=H;boxes.forEach(b=>{x0=Math.min(x0,b[0]-2);y0=Math.min(y0,b[1]-2);x1=Math.max(x1,b[2]+2);y1=Math.max(y1,b[3]+2)});
@@ -297,18 +303,18 @@ function chartSVG(fig,opt){const W=fig.w||320,H=fig.h||220;let g="";
       else if(sp>0)g+=`<path class="${cls}" d="M${r1(cx+12)} ${r1(cy)}L${r1(cx+12+R*Math.cos(a0))} ${r1(cy+R*Math.sin(a0))}A${r1(R)} ${r1(R)} 0 ${sp>Math.PI?1:0} 1 ${r1(cx+12+R*Math.cos(a1))} ${r1(cy+R*Math.sin(a1))}Z"/>`;
       const pct=Math.round(v/tot*1000)/10;if(sp>0.45){const m=a0+sp/2;g+=txt(cx+12+R*0.62*Math.cos(m),cy+R*0.62*Math.sin(m)+4,fmtN(pct)+"%","fg-sm")}
       a0=a1});
-    const lx=cx*2+30,lh=Math.min(22,(H-20)/C.labels.length);
-    C.labels.forEach((l,i)=>{const y=H/2-(C.labels.length*lh)/2+i*lh+lh/2;g+=`<rect class="fg-c${i%PALETTE}" x="${r1(lx)}" y="${r1(y-6)}" width="12" height="12" rx="3"/>`+txt(lx+18,y+4,l+" — "+fmtN(Math.round(C.values[i]/tot*1000)/10)+"%","fg-sm","start")});
+    const lx=cx*2+30,lh=Math.max(Math.min(22,(H-20)/C.labels.length),15*K);
+    C.labels.forEach((l,i)=>{const y=H/2-(C.labels.length*lh)/2+i*lh+lh/2;g+=`<rect class="fg-c${i%PALETTE}" x="${r1(lx)}" y="${r1(y-6*K)}" width="${r1(12*K)}" height="${r1(12*K)}" rx="3"/>`+txt(lx+6+12*K,y+4*K,l+" — "+fmtN(Math.round(C.values[i]/tot*1000)/10)+"%","fg-sm","start")});
     return wrap(W,H,fig.alt,g,opt)}
   const C=fig.bars||fig.line,isBar=!!fig.bars,n=C.values.length,mx=niceMax(Math.max(...C.values,0)),mn=isBar?0:Math.min(0,Math.min(...C.values));
-  const L=40,Rr=10,T=C.unit?24:14,B=30,pw=W-L-Rr,ph=H-T-B,Y=v=>T+ph*(1-(v-mn)/(mx-mn||1)),slot=pw/n;
+  const L=Math.max(40,6+tw(fmtN(mx),12*K)+4),Rr=10,T=(C.unit?24:14)*K,B=16+14*K,pw=W-L-Rr,ph=H-T-B,Y=v=>T+ph*(1-(v-mn)/(mx-mn||1)),slot=pw/n;
   for(let i=0;i<=4;i++){const v=mn+(mx-mn)*i/4,y=Y(v);g+=`<line class="fg-grid" x1="${L}" y1="${r1(y)}" x2="${W-Rr}" y2="${r1(y)}"/>`+txt(L-6,y+4,fmtN(v),"fg-sm fg-mu","end")}
   g+=`<line class="fg-ax" x1="${L}" y1="${r1(Y(mn))}" x2="${W-Rr}" y2="${r1(Y(mn))}"/><line class="fg-ax" x1="${L}" y1="${T-6}" x2="${L}" y2="${r1(Y(mn))}"/>`;
-  if(C.unit)g+=txt(L-6,12,"("+C.unit+")","fg-sm fg-mu","start");
+  if(C.unit)g+=txt(L-6,12*K,"("+C.unit+")","fg-sm fg-mu","start");
   const pts=[];
   C.values.forEach((v,i)=>{const cx=L+slot*(i+0.5),y=Y(v);
     if(isBar){const bw=Math.min(36,slot*0.6);g+=`<rect class="fg-c0" x="${r1(cx-bw/2)}" y="${r1(y)}" width="${r1(bw)}" height="${r1(Math.max(0,Y(mn)-y))}" rx="3"/>`}
-    pts.push([cx,y]);g+=txt(cx,y-6,fmtN(v),"fg-sm");g+=txt(cx,H-B+17,C.labels[i],"fg-sm fg-mu")});
+    pts.push([cx,y]);g+=txt(cx,y-6,fmtN(v),"fg-sm");g+=txt(cx,H-B+5+12*K,C.labels[i],"fg-sm fg-mu")});
   if(!isBar){g+=`<polyline class="fg-line" points="${pts.map(p=>r1(p[0])+","+r1(p[1])).join(" ")}"/>`+pts.map(p=>`<circle class="fg-c0" cx="${r1(p[0])}" cy="${r1(p[1])}" r="3.5"/>`).join("")}
   return wrap(W,H,fig.alt,g,opt)}
 
@@ -320,7 +326,7 @@ function figCollect(obj){const out=[];
   walk(obj,"",{});return out}
 
 function figBox(fig){if(fig==null)return "";const h=figSVG(fig);return h?'<div class="figbox">'+h+'</div>':""}
-const API={figBox,figSVG,figCheck,figValidate,figGeomCheck,figFn,figCollect,figCSS,FIG_KEYS};
+const API={FIGREG,figBox,figSVG,figCheck,figValidate,figGeomCheck,figFn,figCollect,figCSS,FIG_KEYS};
 if(typeof module!=="undefined"&&module.exports)module.exports=API;
 Object.assign(root,API);
 })(typeof window!=="undefined"?window:globalThis);

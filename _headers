@@ -1,0 +1,4 @@
+# Cloudflare Pages: tiêu đề HTTP cho file tĩnh (chỉ Cloudflare Pages đọc file này; Vercel/GitHub Pages bỏ qua).
+# X-TT-Backend báo cho trang (js/store/index.js) rằng có thể có máy chủ /api (Pages Functions + D1) → trang hỏi /api/config.
+/*
+  X-TT-Backend: cloud
