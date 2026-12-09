@@ -2135,26 +2135,10 @@ html{scrollbar-color:var(--muted) var(--surface-3);scrollbar-width:auto}
 }
 @media print{.auact,.qabank{display:none}}
 /* ===================== v8 · ĐIỀU HƯỚNG THEO NHÓM CHỨC NĂNG (js/96-navgroups.js) =====================
-   .ngbar = thanh nhóm (≥768px: ngang, máy tính bảng cuộn ngang) · .ngmenu = menu xổ xuống (popover + anchor, dự phòng định vị JS)
+   .ngbar = khối đầu nội dung: đường dẫn "Nhóm › Trang" (≥768px). Menu nhóm ở sidebar: xem mục "v9.1 · MENU BÊN TRÁI" cuối file.
    .ngphone + dialog.ngsheet = nút "Chức năng" và sheet nhóm dạng gập/mở ở điện thoại (<768px). */
 .ngbar{position:relative;margin-bottom:var(--sp-4)}
-.nggroups{display:none;list-style:none;margin:0;padding:4px;gap:4px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);box-shadow:var(--sh-1);
-  overflow-x:auto;scrollbar-width:thin;overscroll-behavior-x:contain}
-.nggroups>li{flex:none;position:relative}
-.nggrp{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 14px;border:0;background:none;border-radius:var(--r-md);font:inherit;font-size:15px;font-weight:600;color:var(--ink-2);white-space:nowrap;cursor:pointer}
-.nggrp:hover{background:var(--surface-3);color:var(--ink)}
-.nggrp.on{background:var(--brand-soft);color:var(--brand);font-weight:700}
-.nggrp[aria-expanded="true"]{background:var(--surface-3);color:var(--ink)}
-.nggrp.on[aria-expanded="true"]{background:var(--brand-line);color:var(--brand-700)}
-.nggrp:focus-visible,.ngitem:focus-visible,.ngphone:focus-visible,.ngacc summary:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
 .ngcv{width:16px;height:16px;transition:transform .15s}
-.nggrp[aria-expanded="true"] .ngcv{transform:rotate(180deg)}
-.ngmenu{margin:0;inset:auto;position:fixed;z-index:60;width:max-content;min-width:260px;max-width:min(360px,calc(100vw - 16px));padding:6px;
-  background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:var(--r-lg);box-shadow:var(--sh-3)}
-.ngmenu[hidden]{display:none}
-@supports (anchor-name:--a){
-  .ngmenu[popover]{top:calc(anchor(bottom) + 6px);left:anchor(left);position-try-fallbacks:flip-inline}
-}
 .ngitem{display:flex;align-items:center;gap:12px;width:100%;min-height:52px;padding:8px 10px;border:0;background:none;border-radius:var(--r-sm);text-align:left;font:inherit;color:var(--ink-2);cursor:pointer}
 .ngitem:hover,.ngitem:focus-visible{background:var(--surface-3);color:var(--ink)}
 .ngitem[aria-current="page"]{background:var(--brand-soft);color:var(--brand)}
@@ -2184,11 +2168,9 @@ html{scrollbar-color:var(--muted) var(--surface-3);scrollbar-width:auto}
 .ngaccl .ngitem{background:var(--surface)}
 .ngaccl .ngitem[aria-current="page"]{background:var(--brand-soft)}
 @media (min-width:768px){
-  .nggroups{display:flex}
   .ngphone{display:none}
   .ngcrumb{display:flex}
 }
-@media (min-width:1024px){ .nggroups{gap:2px} .nggrp{padding:0 11px;font-size:14.5px;gap:7px} }
 @media print{ .ngbar{display:none} }
 
 /* =====================================================================
@@ -2485,3 +2467,68 @@ dialog.zoomdlg::backdrop{background:rgba(8,12,24,.62)}
   #app code{font-size:max(12px,.9em)}
 }
 .upd{width:auto;min-width:64px}.upd b{white-space:nowrap}
+
+/* ===================== v9.1 · MENU BÊN TRÁI (js/96-navgroups.js) =====================
+   Trang quản lý: menu nhóm dạng accordion trong sidebar (≥1024px), dải biểu tượng + bảng nổi (768–1023px).
+   <768px vẫn dùng nút "Chức năng" + sheet (mục v8 ở trên). Hàng menu học sinh/người lớn dùng cùng kiểu dáng. */
+.sn{display:none}
+.ngcrumb{margin:0 4px}
+@media (min-width:768px){
+  .top:has(.sn){overflow:hidden}
+  .sn{display:block;flex:1 1 auto;min-height:0;width:100%;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-width:thin;margin:0 -4px;padding:2px 4px}
+  .snl,.snsub{list-style:none;margin:0;padding:0}
+  .snl{display:flex;flex-direction:column;gap:2px}
+  .snrow{position:relative;display:flex;align-items:center;width:100%;border:0;background:none;border-radius:var(--r-md);font:inherit;color:var(--ink-2);text-align:left;cursor:pointer}
+  .snrow:hover{background:var(--surface-3);color:var(--ink)}
+  .snrow:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+  .sni{flex:none;display:grid;place-items:center}
+  .sncv{flex:none;width:18px;height:18px;margin-left:auto;color:var(--muted);transition:transform .18s}
+  .snrow.on,.snrow.on .sncv,.snrow[aria-current="page"]{color:var(--brand)}
+  .snrow[aria-current="page"]{background:var(--brand-soft);font-weight:700}
+  .snrow .nbadge{position:static;margin-left:auto;flex:none;font-size:10.5px;height:17px;min-width:17px;padding:0 5px}
+  .snfh{display:none}
+  .snsub{display:none}
+}
+/* máy tính bảng: dải biểu tượng (rail) + bảng nổi */
+@media (min-width:768px) and (max-width:1023.98px){
+  .snrow{flex-direction:column;justify-content:center;gap:2px;min-height:58px;padding:4px 2px;font-size:10.5px;font-weight:600}
+  .snrow .sni{width:40px;height:28px;border-radius:var(--r-pill)}
+  .snrow .sni .i{width:21px;height:21px}
+  .snt,.sncv{display:none}
+  .sns{max-width:62px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.2}
+  .snrow.on{background:none}.snrow.on .sni,.snlink[aria-current="page"] .sni{background:var(--brand-soft)}
+  .snlink[aria-current="page"]{background:none}
+  .sngrp[aria-expanded="true"]{background:var(--surface-3)}
+  .snrow .nbadge{position:absolute;top:2px;right:4px;margin:0}
+  .sng.fly>.snsub{display:flex;flex-direction:column;gap:2px;position:fixed;z-index:70;width:264px;max-height:calc(100vh - 16px);overflow-y:auto;padding:8px;
+    background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:var(--r-lg);box-shadow:var(--sh-3)}
+  .snfh{display:block;padding:6px 10px 8px;font-size:12.5px;font-weight:700;letter-spacing:.02em;text-transform:uppercase;color:var(--muted)}
+  .snsub .snrow{flex-direction:row;justify-content:flex-start;gap:12px;min-height:44px;padding:0 12px;font-size:15px;font-weight:600}
+  .snsub .snrow .sni{width:auto;height:auto;background:none!important}
+  .snsub .snrow .sni .i{width:19px;height:19px}
+  .snsub .snt{display:block;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .snsub .snrow .nbadge{position:static}
+}
+/* máy tính: accordion */
+@media (min-width:1024px){
+  .sns{display:none}
+  .snrow{gap:12px;min-height:44px;padding:0 12px;font-size:15px;font-weight:600}
+  .snrow .sni .i{width:21px;height:21px}
+  .snt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .sng:not(.open)>.sngrp.on{background:var(--brand-soft)}
+  .sng.open>.sngrp .sncv{transform:rotate(180deg)}
+  .sng.open>.snsub{display:flex;flex-direction:column;gap:2px;padding:2px 0 6px}
+  .snitem{min-height:40px;padding-left:20px;padding-right:8px;font-size:14.5px;font-weight:500;gap:11px}
+  .snitem .sni .i{width:18px;height:18px}
+  .snitem[aria-current="page"]{font-weight:650}
+  .snitem .snt{white-space:normal;line-height:1.25;padding-block:4px}
+  /* hàng menu học sinh / người lớn: cùng chiều cao, bo góc, màu đang chọn */
+  .navwrap>nav button{height:44px;gap:12px;padding:0 12px;border-radius:var(--r-md);font-size:15px;font-weight:600}
+  .navwrap>nav button .nl{font-size:inherit}
+  .navwrap>nav button .ni{width:22px;height:22px}
+  .navwrap>nav button .ni .i{width:21px;height:21px}
+  .navwrap>nav button[aria-pressed="true"]::before{display:none}
+  .snav .navi,.who .themebtn,.logout{min-height:44px;border-radius:var(--r-md);padding:0 12px;gap:12px}
+}
+@media (prefers-reduced-motion:reduce){.sncv{transition:none}}
+@media print{.sn{display:none}}

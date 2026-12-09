@@ -148,7 +148,11 @@ def main():
             Ad.page.fill("#v9-confirm", "XOA"); Ad.click('[data-act="v9-purge"]'); Ad.page.wait_for_timeout(800)
             left = S.sql("SELECT COUNT(*) AS n FROM docs WHERE collection='submissions' AND data IS NOT NULL")[0]["n"]
             C.check(left == 0 and "Đã dọn" in Ad.text(), "xác nhận XOA → bài nộp cũ đã xoá khỏi máy chủ", Ad.text()[-300:])
-            Ad.page.set_input_files("#v9-import", path); Ad.page.wait_for_timeout(800)
+            Ad.page.set_input_files("#v9-import", path)
+            try:
+                Ad.page.wait_for_selector('[data-act="v9-restore"]', timeout=8000)
+            except Exception:
+                pass
             C.check("File lưu trữ năm học" in Ad.text(), "Nhập lại từ file: xem tóm tắt", Ad.text()[-200:])
             Ad.click('[data-act="v9-restore"]'); Ad.page.wait_for_timeout(800)
             C.check(S.sql("SELECT COUNT(*) AS n FROM docs WHERE collection='submissions' AND data IS NOT NULL")[0]["n"] == n_sub, "Khôi phục vào kho: %d bài nộp trở lại" % n_sub)
@@ -228,7 +232,7 @@ def main():
             C.check(len(lf["collections"].get("attendance", {})) == n_att > 0, "local: xuất file có %d điểm danh" % n_att)
             L.page.fill("#v9-confirm", "XOA"); L.click('[data-act="v9-purge"]'); L.page.wait_for_timeout(300)
             C.check(L.ev("()=>Object.keys(JSON.parse(localStorage.getItem('tt.db.attendance'))).length") == 0, "local: đã dọn điểm danh")
-            L.page.set_input_files("#v9-import", lp); L.page.wait_for_timeout(400); L.click('[data-act="v9-restore"]'); L.page.wait_for_timeout(300)
+            L.page.set_input_files("#v9-import", lp); L.page.wait_for_selector('[data-act="v9-restore"]', timeout=8000); L.click('[data-act="v9-restore"]'); L.page.wait_for_timeout(300)
             C.check(L.ev("()=>Object.keys(JSON.parse(localStorage.getItem('tt.db.attendance'))).length") == n_att, "local: nhập lại từ file khôi phục điểm danh")
             C.check(not L.errors, "local: không lỗi console", L.errors[:3])
             L.close(); b.close()
